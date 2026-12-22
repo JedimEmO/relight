@@ -70,6 +70,7 @@ export function goalFor(game: Game): Goal | null {
       ? { text: 'Hire a pilot', why: 'A pilot trades around the clock, even while you are away.', select: { kind: 'ship', id: first.id }, beckon: 'pilot' }
       : { text: 'Earn enough to hire a pilot', why: 'A pilot finds and flies deals without you.', select: { kind: 'ship', id: first.id } };
   }
+  if (w.tech.length < 2 && !w.plan.length && w.insight >= 5) return { text: 'Light your first star', why: 'Charting, contracts and strange encounters earn insight. Pick a star next to one that burns, or plan a way to one far off.', panel: 'research', beckon: 'research' };
   const coming = pending(w, 'player')[0];
   if (ships.length < 3 && coming) return { text: `Your ${SHIP_STATS[coming.kind].name.toLowerCase()} is being built`, why: 'It takes hull plate, engines and machinery. The yard has to get them first, like everybody else.', panel: 'company' };
   if (ships.length < 3) return { text: `Grow to three ships`, why: 'Powers are at war, and short of nearly everything.', panel: 'company', beckon: 'buy' };
@@ -77,7 +78,6 @@ export function goalFor(game: Game): Goal | null {
   if (unseen.length && charted < 14) {
     return { text: 'Chart more of the map', why: `Your pilots trade with every station you have found.${helm ? ` ${helm.name} has no pilot, so it has the time.` : ' One of them can take the detour.'}`, select: { kind: 'sector', id: unseen[0]! }, beckon: 'uncharted' };
   }
-  if (w.tech.length < 2 && !w.plan.length && w.insight >= 5) return { text: 'Light your first star', why: 'Charting, contracts and strange encounters earn insight. Pick a star next to one that burns, or plan a way to one far off.', panel: 'research', beckon: 'research' };
   const stations = cmd.playerStations(w);
   if (!stations.length) return { text: 'Build your first station', why: 'Pick a system with something to dig, or build at Lantern Rest. Powers lease space to those they trust.', select: { kind: 'sector', id: 'lantern' }, beckon: 'build' };
   const open = stations.filter((s) => s.modules.length);

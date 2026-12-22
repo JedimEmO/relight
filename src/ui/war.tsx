@@ -360,7 +360,7 @@ export function WarMap(ctx: Ctx) {
   const phone = size.w <= 720;
   const card = !phone && size.w > 1100 ? (size.w > 1500 ? 348 : 300) : 0;
   // The panel covers the left of the table, and the card the right.
-  const box = phone ? { l: 36, r: size.w - 36, t: 168, b: size.h * 0.56 - 24 } : { l: 580, r: size.w - 70 - card, t: 74, b: size.h - 70 };
+  const box = phone ? { l: 36, r: size.w - 36, t: 168, b: size.h * 0.56 - 24 } : { l: 580, r: size.w - 70 - card, t: 74, b: size.h - 96 };
   const at = ids.map((id) => defOf(w, id).at);
   const [x0, x1, y0, y1] = [Math.min(...at.map((p) => p.x)), Math.max(...at.map((p) => p.x)), Math.min(...at.map((p) => p.y)), Math.max(...at.map((p) => p.y))];
   // Only who is next to whom matters here, so the map may stretch a little to fit.
