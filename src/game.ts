@@ -18,11 +18,19 @@ export type Page = { kind: 'ware'; id: WareId } | { kind: 'system'; id: SectorId
 
 export type PanelId = 'company' | 'economy' | 'research' | 'powers' | 'navy' | 'endings';
 
-export interface Away { total: number; done: number; from: { credits: number; revenue: number; goodsCost: number; trips: number }; news: string[]; captures: Partial<Record<SectorId, number>>; finished: boolean }
+/**
+ * A stretch of time to run through in one go: hours the player was gone, or a jump they asked for.
+ * `asking` waits for them to choose between catching up and carrying on, and `gone` is the whole absence.
+ */
+export interface Away { why: 'gone' | 'jump'; asking: boolean; gone: number; total: number; done: number; from: { credits: number; revenue: number; goodsCost: number; trips: number }; news: string[]; captures: Partial<Record<SectorId, number>>; finished: boolean }
 
-const MAX_AWAY = 24 * 3600;
-/** Gaps shorter than this are caught up without ceremony. */
+export const MAX_AWAY = 24 * 3600;
+/** Gaps shorter than this are caught up without asking. */
 const AWAY_MIN = 120;
+/** What the time controls offer. Nothing stands still at 0. */
+export const SPEEDS = [0, 1, 2, 5, 20, 60];
+/** From this speed on there is no sound and no fuss, as there would be too much of both. */
+const HUSH = 20;
 /** Below this width there is no room for the books and a card at once. */
 const TIGHT = 1240;
 
@@ -51,6 +59,9 @@ export class Game {
   preview: { ship: number; from: number; to: number } | null = null;
   away: Away | null = null;
   speed = Number(new URLSearchParams(location.search).get('speed')) || 1;
+  /** Speed and jumps are for testing, so a published game only has them with `?time` in the address. */
+  readonly timed = import.meta.env.DEV || new URLSearchParams(location.search).has('time');
+  timeOpen = false;
   /** 0..1 between the last tick and the next. */
   phase = 0;
   /** Things that happened because of a button, shown with the next tick. */
@@ -113,11 +124,50 @@ export class Game {
       this.run(total, true);
       return;
     }
+    this.pass('gone', gap);
+  }
+
+  private pass(why: Away['why'], seconds: number): void {
     const { credits, stats } = this.world;
     this.away = {
-      total, done: 0, news: [], captures: {}, finished: false,
+      why, asking: why === 'gone', gone: seconds, total: Math.min(MAX_AWAY, Math.floor(seconds)), done: 0, news: [], captures: {}, finished: false,
       from: { credits, revenue: stats.revenue, goodsCost: stats.goodsCost, trips: stats.trips },
     };
+  }
+
+  /** Lives through the time the player was gone. */
+  catchUp(): void {
+    if (this.away) this.away.asking = false;
+    this.changed();
+  }
+
+  /** Carries on from where the player left, as if no time had passed. */
+  skip(): void {
+    this.away = null;
+    this.clock = 0;
+    // From here on the old hours are gone; a reload must not offer them again.
+    this.save();
+    this.changed();
+  }
+
+  /** Runs the world ahead of the clock. */
+  jump(seconds: number): void {
+    if (this.away || !this.world.origin || !(seconds >= 1)) return;
+    this.pass('jump', seconds);
+    this.changed();
+  }
+
+  /** Ends a catch-up or a jump where it has got to. */
+  halt(): void {
+    if (!this.away || this.away.asking || this.away.finished) return;
+    this.away.total = this.away.done;
+    this.finish();
+  }
+
+  private finish(): void {
+    this.away!.finished = true;
+    this.save();
+    this.changed();
   }
 
   private run(ticks: number, quiet: boolean): void {
@@ -156,9 +206,20 @@ export class Game {
     this.last = now;
     if (!this.world.origin) return;
     if (this.away && !this.away.finished) {
-      // Time that passes while catching up counts as well.
-      if (gap > AWAY_MIN) this.away.total = Math.min(MAX_AWAY, this.away.total + Math.floor(gap));
-      else this.clock += gap;
+      if (this.away.asking) {
+        // The question stays open for as long as it takes, and the time counts.
+        this.away.gone += gap;
+        this.away.total = Math.min(MAX_AWAY, Math.floor(this.away.gone));
+        this.phase = 1;
+        if (gap > 1) this.changed();
+        return;
+      }
+      // Time that passes while catching up counts as well. A jump is as long as it was asked to be.
+      if (gap <= AWAY_MIN) this.clock += this.speed ? gap : 0;
+      else if (this.away.why === 'gone') {
+        this.away.gone += gap;
+        this.away.total = Math.min(MAX_AWAY, this.away.total + Math.floor(gap));
+      }
       // Fly through the missed hours in a few seconds, on the real map.
       const batch = Math.min(this.away.total - this.away.done, Math.max(4, Math.ceil(this.away.total / 330)));
       this.phase = 1;
@@ -169,22 +230,20 @@ export class Game {
         this.away.done += n;
         this.run(n, true);
       }
-      if (this.away.done >= this.away.total) {
-        this.away.finished = true;
-        this.save();
-        this.changed();
-      }
+      if (this.away.done >= this.away.total) this.finish();
       return;
     }
-    if (gap > AWAY_MIN) {
+    // A paused game has nothing to catch up on.
+    if (gap > AWAY_MIN && this.speed) {
       this.leave(gap);
       return;
     }
-    this.clock += gap * this.speed;
+    // Only frames that were really shown run fast. A tab that was hidden for a minute missed a minute.
+    this.clock += this.speed > 1 && gap > 2 ? gap : gap * this.speed;
     const due = Math.floor(this.clock);
     if (due > 0) {
       this.clock -= due;
-      this.run(due, due > 30);
+      this.run(due, due > 30 || this.speed >= HUSH);
       if (now - this.saved > 15000) {
         this.saved = now;
         this.save();

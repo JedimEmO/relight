@@ -128,6 +128,8 @@ canvas.addEventListener('wheel', (e) => {
   rig.look(rig.toX + (before.x - rig.toX) * pull, rig.toZ + (before.z - rig.toZ) * pull, next);
 }, { passive: false });
 window.addEventListener('keydown', (e) => {
+  // Digits typed into a field are not shortcuts.
+  if (e.target instanceof HTMLInputElement && e.target.type === 'number') return;
   if (e.key === 'Escape') {
     if (game.storyOpen) game.storyOpen = false;
     else if (!game.selection) {
@@ -144,6 +146,10 @@ window.addEventListener('keydown', (e) => {
   if (go) rig.look(rig.toX + go[0], rig.toZ + go[1]);
   if (go) stage.steeredAt = performance.now();
   if (e.key === 'c') watch(true);
+  if (e.key === 't' && game.timed && game.world.origin) {
+    game.timeOpen = !game.timeOpen;
+    game.changed();
+  }
   if (e.key === 'm') stage.whole();
   if (e.key === 'h') rig.look(0, -114, 440);
   const panel = unlocked(game.world)[Number(e.key) - 1];

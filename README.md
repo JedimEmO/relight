@@ -23,9 +23,15 @@ Drag to pan, scroll to zoom, click things. Everything that can be selected light
 | `1` to `6` | Opens a panel. More of them appear as the company grows. |
 | `M`, `H` | The whole map, and the home port. |
 | `C` | Hides the panels and lets the camera pick its own shots. Any key or click ends it. |
+| `T` | Time controls, for testing. |
 | `Esc` | Closes whatever is open. |
 
-Add `?speed=8` to the address to run the clock eight times faster while testing.
+When we come back after more than two minutes, the game asks whether to live through the missed time or carry on from where we left.
+Catching up covers a day at most, and can be stopped halfway.
+
+The time controls pause the game, run it at up to 60 times the normal speed, or jump forward by up to a day.
+They are there under `npm run dev`; a built game only shows them with `?time` in the address.
+`?speed=8` starts at eight times the speed.
 
 ## What is in the galaxy
 

@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import type { PanelId } from '../game';
+import { MAX_AWAY, SPEEDS, type PanelId } from '../game';
 import * as cmd from '../sim/commands';
 import { FACTIONS, POWERS } from '../sim/data';
 import { hostileTo } from '../sim/economy';
@@ -33,6 +33,7 @@ export function Hud({ watch, ...ctx }: Ctx & { watch: () => void }) {
   return (
     <div class={`hud${game.selection ? ' has-selection' : ''}${game.panel ? ' has-panel' : ''}${game.page ? ' has-book' : ''}`}>
       <Purse {...ctx} />
+      {game.timed && game.timeOpen && <Time {...ctx} />}
       <Rail {...ctx} goal={goal} watch={watch} />
       <Panel {...ctx} beckon={goal?.beckon} />
       <Ledger {...ctx} />
@@ -78,8 +79,37 @@ function Purse({ game, sound }: Ctx) {
           game.save = () => {};
           location.reload();
         }} />
+        {game.timed && (
+          <button class={game.speed === 1 ? 'quiet' : 'quiet off-beat'} aria-expanded={game.timeOpen} title="Speed and jumps, for testing (T)"
+            onClick={() => { sound.click(); game.timeOpen = !game.timeOpen; game.changed(); }}>{game.speed === 0 ? 'Paused' : game.speed === 1 ? 'Time' : `Time, ${game.speed}×`}</button>
+        )}
       </div>
     </header>
+  );
+}
+
+/** For testing: how fast the clock runs, and a way past the waiting. */
+function Time({ game, stage, sound }: Ctx) {
+  const [minutes, setMinutes] = useState('180');
+  const most = MAX_AWAY / 60;
+  const n = Number(minutes);
+  const fine = n >= 1 && n <= most;
+  const jump = (seconds: number) => { sound.click(); game.jump(seconds); };
+  return (
+    <section class="time panel" aria-label="Time" style={{ '--aside': `${stage.rig.toAside}px` }}>
+      <div class="chips" role="group" aria-label="Speed">
+        {SPEEDS.map((s) => (
+          <button key={s} class={game.speed === s ? 'chip on' : 'chip'} aria-pressed={game.speed === s} onClick={() => { sound.click(); game.speed = s; game.changed(); }}>{s ? `${s}×` : 'Pause'}</button>
+        ))}
+      </div>
+      <form onSubmit={(e) => { e.preventDefault(); if (fine) jump(n * 60); }}>
+        <span>Jump</span>
+        {[['10m', 600], ['1h', 3600], ['8h', 8 * 3600]].map(([label, s]) => <button key={label} type="button" class="chip" title={`Jump forward ${label}`} onClick={() => jump(s as number)}>{label}</button>)}
+        <label><input type="number" min="1" max={most} value={minutes} onInput={(e) => setMinutes(e.currentTarget.value)} /> min</label>
+        <button class="chip" disabled={!fine} title={fine ? `Jump forward ${clock(n * 60)}` : `1 to ${num(most)} minutes at a time`}>Go</button>
+      </form>
+      <p class="dim">{clock(game.world.tick)} played</p>
+    </section>
   );
 }
 
@@ -208,6 +238,18 @@ function Victory({ game, id }: Ctx & { id: VictoryId }) {
 function AwayCard({ game }: Ctx) {
   const a = game.away!;
   const w = game.world;
+  if (a.asking) {
+    return (
+      <section class="away panel" role="dialog" aria-label="Welcome back">
+        <h1>You were away {clock(a.gone)}</h1>
+        <p>The galaxy has waited for you. It can live through that time now, with your pilots trading and everybody else busy too, or you can carry on from the moment you left.</p>
+        {a.gone > a.total && <p class="dim">Catching up covers a day at most.</p>}
+        <button class="act solid" autoFocus onClick={() => game.catchUp()}>Catch up {clock(a.total)}</button>
+        <button class="act" onClick={() => game.skip()}>Carry on where I left off</button>
+      </section>
+    );
+  }
+  const jumped = a.why === 'jump';
   const profit = w.stats.revenue - w.stats.goodsCost - (a.from.revenue - a.from.goodsCost);
   const moved = (Object.keys(a.captures) as SectorId[]).filter((id) => w.sectors[id]!.discovered);
   const ours = moved.filter((id) => w.sectors[id]!.owner === 'player');
@@ -216,12 +258,13 @@ function AwayCard({ game }: Ctx) {
   const news = [...ours.map((id) => `${nameOf(w, id)} changed hands, and is yours again.`), ...others, ...a.news.slice(-5)].slice(0, 7);
   return (
     <section class={a.finished ? 'away panel done' : 'away panel'} aria-live="polite">
-      <h1>{a.finished ? `You were away ${clock(a.total)}` : `Catching up, ${clock(a.total - a.done)} to go`}</h1>
-      <Meter value={a.done / a.total} label="Catching up" />
+      <h1>{a.finished ? `${jumped ? 'Jumped forward' : 'Caught up'} ${clock(a.total)}` : `${jumped ? 'Jumping forward' : 'Catching up'}, ${clock(a.total - a.done)} to go`}</h1>
+      <Meter value={a.total ? a.done / a.total : 1} label={jumped ? 'Jumping forward' : 'Catching up'} />
       <dl>
         <div><dt>Trade profit</dt><dd>{num(profit)}</dd></div>
         <div><dt>Deliveries</dt><dd>{num(w.stats.trips - a.from.trips)}</dd></div>
       </dl>
+      {!a.finished && <button class="act" onClick={() => game.halt()}>Stop here</button>}
       {a.finished && (
         <>
           {news.length > 0 && <ul>{news.map((t, i) => <li key={i}>{t}</li>)}</ul>}

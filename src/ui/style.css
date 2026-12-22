@@ -429,6 +429,15 @@ body:not(.playing) #pins { display: none; }
 .away dd { font-size: 26px; font-weight: 300; color: var(--lamp); font-variant-numeric: tabular-nums; }
 .away ul { margin: 8px 0 18px; display: grid; gap: 4px; color: var(--text); font-size: 13px; }
 .away .act { margin-top: 12px; }
+.away h1 + p { margin-top: 10px; }
+.away p + .dim { margin-top: 6px; }
+
+/* time controls, for testing */
+.off-beat { color: var(--lamp); opacity: 1; }
+.time { position: absolute; z-index: 5; top: var(--edge); left: calc(50% + var(--aside, 0px)); transform: translateX(-50%); display: grid; gap: 8px; padding: 10px 12px; }
+.time .chip { padding: 4px 10px; }
+.time form { display: flex; align-items: center; gap: 6px; }
+.time input { width: 62px; padding: 3px 6px; border: 1px solid rgb(180 150 240 / 0.35); border-radius: 3px; background: rgb(7 4 17 / 0.6); color: var(--text); font: inherit; font-variant-numeric: tabular-nums; }
 
 .victory { position: absolute; inset: 0; display: grid; justify-items: center; align-content: end; gap: 16px; padding: 0 24px 9vh; text-align: center; background: linear-gradient(transparent 30%, rgb(7 4 17 / 0.88) 78%); animation: dawn 2.6s ease-out; }
 .victory .lettering { color: var(--lamp); filter: drop-shadow(0 0 18px rgb(255 200 110 / 0.6)); max-width: 90vw; }
@@ -475,6 +484,7 @@ body:not(.playing) #pins { display: none; }
   .foot, .has-panel .foot { left: 8px; right: 8px; bottom: 68px; width: auto; }
   .has-panel .goal, .has-selection .goal, .has-panel .letter, .has-selection .letter { display: none; }
   .story { z-index: 4; }
+  .time { top: 122px; left: 8px; right: 8px; transform: none; justify-items: center; }
   .answers { grid-template-columns: 1fr; }
   .news, .hover-card { display: none; }
 }
