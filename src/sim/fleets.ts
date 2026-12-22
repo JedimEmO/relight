@@ -4,7 +4,7 @@ import { report } from './events';
 import { defOf, hops, nameOf, sectorIds } from './nav';
 import { pick, random } from './rng';
 import { STARS, has, lore } from './stars';
-import type { Commander, DrillId, KnackId, PowerId, SectorId, Ship, ShipKind, Signal, StanceId, Station, WarshipKind, Wing, WingOrder, World } from './types';
+import type { Battle, Commander, DrillId, KnackId, PowerId, SectorId, Ship, ShipKind, Signal, StanceId, Station, WarshipKind, Wing, WingOrder, World } from './types';
 
 /** The player's warships fly in wings. Each has a post, an order, a stance and somebody in charge. */
 
@@ -134,7 +134,7 @@ export const bastion = (w: World, s: Station) => s.modules.reduce((n, m) => (m.i
 
 /* ---------- odds ---------- */
 
-export interface Odds { ratio: number; foes: Ship[]; guns: number; ours: number }
+export interface Odds { ratio: number; foes: Ship[]; guns: number; ours: number; company: boolean }
 /**
  * How a fight would go. Both sides wear each other down, so guns and hulls count alike:
  * at a ratio of one either side could win, and at two it is hardly a fight.
@@ -147,10 +147,10 @@ export function odds(w: World, ours: Ship[], id: SectorId): Odds {
   /** Average over whoever is on the other side. */
   const fire = (from: Ship[], at: Ship[]) => from.reduce((n, s) => n + SHIP_STATS[s.kind].dps * (at.length ? at.reduce((k, f) => k + aim(w, s, f.kind, f.owner), 0) / at.length : 1), 0);
   const [a, b] = [fire(ours, foes) * hulls(ours) * (0.5 + 0.5 * w.navy.supply), (fire(foes, ours) + guns) * (hulls(foes) || (guns ? 60 : 0))];
-  return { ratio: b ? Math.min(9, Math.sqrt(a / b)) : 9, foes, guns, ours: ours.length };
+  return { ratio: b ? Math.min(9, Math.sqrt(a / b)) : 9, foes, guns, ours: ours.length, company: w.ships.some((s) => s.sector === id && isWarship(s.kind) && s.owner !== 'player') };
 }
 export const oddsText = (o: Odds): string =>
-  !o.ours ? 'No ships in this wing' : o.ratio >= 9 ? 'Nobody there to stop them' : o.ratio >= 1.9 ? 'An easy win' : o.ratio >= 1.25 ? 'Should win' : o.ratio >= 0.85 ? 'Could go either way' : o.ratio >= 0.5 ? 'Would probably lose' : 'Would be slaughtered';
+  !o.ours ? 'No ships in this wing' : o.ratio >= 9 ? (!o.foes.length && o.company ? 'They will be let through' : o.foes.length ? 'Hardly a fight' : 'Nobody there to stop them') : o.ratio >= 1.9 ? 'An easy win' : o.ratio >= 1.25 ? 'Should win' : o.ratio >= 0.85 ? 'Could go either way' : o.ratio >= 0.5 ? 'Would probably lose' : 'Would be slaughtered';
 
 /* ---------- orders ---------- */
 
@@ -304,16 +304,21 @@ export function fallen(w: World, ship: Ship): void {
   if (b) add((ship.owner === 'player' ? b.ours : b.theirs).lost, ship.kind);
 }
 export const sum = (tally: Partial<Record<ShipKind, number>>) => Object.values(tally).reduce((n, k) => n + k, 0);
+const weigh = (tally: Partial<Record<ShipKind, number>>) => Object.entries(tally).reduce((n, [k, m]) => n + m * (CLASS[k as ShipKind]?.weight ?? 0), 0);
+/** Whoever leaves first has not lost, as long as it cost the others more. */
+export const outcome = (b: Battle): 'won' | 'lost' | 'broken off' => (b.won ? 'won' : weigh(b.theirs.lost) > weigh(b.ours.lost) ? 'broken off' : 'lost');
 export function closeBattles(w: World, here: Map<SectorId, Ship[]>, signals: Signal[]): void {
   for (const b of w.battles) {
     if (b.over || w.tick - b.last < QUIET) continue;
     b.over = true;
     b.seen = [];
     const left = here.get(b.sector) ?? [];
-    b.won = left.some((s) => s.owner === 'player') && !left.some((s) => hostile(w, 'player', s.owner));
+    // Ships in for repairs hold nothing.
+    const up = left.filter((s) => s.phase !== 'repair');
+    b.won = up.some((s) => s.owner === 'player') && !up.some((s) => hostile(w, 'player', s.owner));
     const [lost, sunk] = [sum(b.ours.lost), sum(b.theirs.lost)];
     if (lost + sunk < 3) continue;
-    report(w, signals, b.won ? 'war' : 'danger', `The fight over ${nameOf(w, b.sector)} is ${b.won ? 'won' : 'lost'}. You lost ${lost || 'no'} ${lost === 1 ? 'ship' : 'ships'}, and they lost ${sunk || 'none'}.`, b.sector);
+    report(w, signals, outcome(b) === 'lost' ? 'danger' : 'war', `The fight over ${nameOf(w, b.sector)} is ${outcome(b)}. You lost ${lost || 'no'} ${lost === 1 ? 'ship' : 'ships'}, and they lost ${sunk || 'none'}.`, b.sector);
   }
   // Scuffles nobody died in are not worth keeping.
   w.battles = w.battles.filter((b) => !b.over || sum(b.ours.lost) + sum(b.theirs.lost) > 0);

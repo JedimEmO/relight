@@ -235,6 +235,9 @@ export function findDeals(w: World, ship: Ship, limit: number): Deal[] {
   const policy = home?.policy ?? 'even';
   const order = home ? 'free' : (ship.pilot?.order ?? 'free');
   const client = order.startsWith('sell:') ? order.slice(5) : null;
+  const ours = order === 'supply' || order === 'build';
+  /** Selling what we make always pays better than building, so whoever hauls for us has to care about the building. */
+  const sites = (s: Station, k: WareId) => (ours && s.owner === ship.owner && (projectGap(s, k) > 0 || (order === 'build' && s.queue.length > 0)) ? (order === 'build' ? KEEN : 2) : 1);
   // Free traders live on the long roads: some goods are made in one corner and wanted in the opposite one.
   const range = home ? reachOf(home) + lore(w, 'reach') : mine ? maxHops(w, ship) : ship.owner === 'free' ? 5 : 3;
   const speed = speedOf(w, ship);
@@ -269,7 +272,7 @@ export function findDeals(w: World, ship: Ship, limit: number): Deal[] {
       if (space < least) continue;
       const contract = signed.find((c) => c.ware === k && c.station === s.id);
       const bonus = mine ? salesOf(w, ship, k, s.owner) : 1;
-      const top = power ? Infinity : (bidPrice(s, k, 0) * bonus + (order === 'supply' ? WARES[k].base * 0.6 : home ? WARES[k].base * 0.3 : 0) + (contract ? contract.reward / contract.need : 0)) * (contract && order === 'contracts' ? KEEN : policy !== 'even' ? FIRST : 1);
+      const top = power ? Infinity : (bidPrice(s, k, 0) * bonus + (ours ? WARES[k].base * 0.6 : home ? WARES[k].base * 0.3 : 0) + (contract ? contract.reward / contract.need : 0)) * (contract && order === 'contracts' ? KEEN : policy !== 'even' ? FIRST : sites(s, k));
       (takers[k] ??= []).push({ s, space, least, top, bonus });
     }
   }
@@ -309,7 +312,7 @@ export function findDeals(w: World, ship: Ship, limit: number): Deal[] {
         if (cap <= Math.max(0, best) * (approach + docking)) break;
         const ownTo = to.owner === ship.owner;
         if (mine && order !== 'free' && order !== 'contracts' && !ship.cargo) {
-          if (order === 'supply' ? !(ownTo || ownFrom) : to.owner !== client) continue;
+          if (ours ? !(ownTo || ownFrom) : to.owner !== client) continue;
         }
         if (home && !ship.cargo && from !== home && to !== home) continue;
         if (from && stock < least) continue;
@@ -342,10 +345,10 @@ export function findDeals(w: World, ship: Ship, limit: number): Deal[] {
             worth += base * qty * 0.3;
             if (policy === (to === home ? 'stock' : ownTo ? 'family' : 'sell')) worth *= FIRST;
           }
-          else if (order === 'supply') worth += base * qty * 0.6;
+          else if (ours) worth = (worth + base * qty * 0.6) * (ownTo ? sites(to, ware) : 1);
           else if (ownTo) worth *= 0.8;
           // The last crate of an order is worth the trip, or a site waits for ever at 999 of 1,000.
-          if (qty < hold / 2 && ((ownTo && least === 1 && !ship.cargo) || (contract && qty >= contract.need - contract.got))) worth *= hold / 2 / qty;
+          if (qty < hold / 2 && ((ownTo && least === 1 && !ship.cargo && qty >= space) || (contract && qty >= contract.need - contract.got))) worth *= hold / 2 / qty;
           // A captain choosing by hand sees what lands in the bank, best first.
           score = (ship.pilot || ownTo ? worth : income - cost + share) / seconds;
         } else if (power) {

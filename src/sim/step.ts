@@ -18,6 +18,7 @@ import { workRate } from './tech';
 import type { ModuleId, PowerId, Signal, Station, StationModule, Stock, VictoryId, WareId, WarshipKind, World } from './types';
 import { fleetCap, heldBy, stepWar, wakeSwarm, warshipsOf } from './war';
 import { HAULERS, makeShip } from './world';
+import { stepHouse } from './house';
 import { goodsFor, launch, nextFor, secondsFor, stepStanding, stepYards } from './yards';
 
 /** Recipes as lists, because this loop runs for every module every second. */
@@ -320,7 +321,10 @@ export function step(w: World, signals: Signal[]): void {
   for (const ship of w.ships) if (ship.owner === 'player' && !ship.jump && !w.sectors[ship.sector]!.discovered) discover(w, ship, signals);
   for (const ship of [...w.ships]) if (ship.phase !== 'fleet' && ship.hp > 0 && ship.kind in CIVIL) stepTrader(w, ship, signals);
   stepWar(w, signals);
-  if (w.tick % 10 === 0) stepStanding(w);
+  if (w.tick % 10 === 0) {
+    stepStanding(w);
+    stepHouse(w, signals);
+  }
   if (w.plan.length) stepPlan(w, signals);
   if (w.tick % 60 === 0) {
     stepYards(w, HAULERS);

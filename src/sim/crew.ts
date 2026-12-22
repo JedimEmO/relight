@@ -96,7 +96,7 @@ export function stepCrew(w: World, signals: Signal[]): void {
     if (knows(s, 'curious')) w.insight += 0.2;
     while (m.level < LEVELS.length && m.xp >= LEVELS[m.level]!) {
       m.level++;
-      report(w, signals, 'pilot', `${m.name} has learned something running ${s.name}. Choose what.`, s.sector);
+      if (!w.house.lessons) report(w, signals, 'pilot', `${m.name} has learned something running ${s.name}. Choose what.`, s.sector);
     }
   }
   if (!any) return;

@@ -88,32 +88,38 @@ export function ShipBook(ctx: Ctx) {
   const [show, filter] = useState('all');
   const [sort, order] = useState<Sort>('work');
   const [said, say] = useState('');
-  if (!game.shipsOpen || game.panel !== 'company') return null;
+  if (game.roll !== 'ships' || game.panel !== 'company') return null;
   const jobs = jobsFor(w);
   const all = cmd.playerShips(w).map((s) => ({ s, work: workOf(w, s, jobs) }));
+  const posts = new Set(all.flatMap((x) => (bossOf(w, x.s) ? [x.work] : [])));
   const groups = [...new Set(all.map((x) => x.work))].sort((a, b) => Number(b === 'No pilot') - Number(a === 'No pilot') || (a < b ? -1 : 1));
   const by: Record<Sort, (x: (typeof all)[number]) => string | number> = { name: (x) => x.s.name, kind: (x) => x.s.kind, work: (x) => x.work, doing: (x) => doing(w, x.s), earned: (x) => -x.s.earned };
   const rows = all.filter((x) => show === 'all' || !groups.includes(show) || x.work === show).sort((a, b) => { const [p, q] = [by[sort](a), by[sort](b)]; return p < q ? -1 : p > q ? 1 : a.s.id - b.s.id; });
   const chosen = picked.filter((id) => all.some((x) => x.s.id === id));
   const every = rows.length > 0 && rows.every((x) => chosen.includes(x.s.id));
   const cost = cmd.crewCost(w, chosen);
-  const give = (j: (typeof jobs)[number]) => {
+  const tell = (label: string, { done, no }: { done: number; no: string | null }) => {
     sound.click();
-    const { done, no } = cmd.assign(w, chosen, j.to);
-    say(no ? `${count(done, 'ship')} done. ${no}` : `${count(done, 'ship')}: ${j.label.toLowerCase()}.`);
+    say(no ? `${count(done, 'ship')} done. ${no}` : `${count(done, 'ship')}: ${label}.`);
     if (!no) pick([]);
     game.changed();
   };
   const head = (id: Sort, label: string) => <th aria-sort={sort === id ? 'ascending' : 'none'}><button class={sort === id ? 'sorted' : ''} onClick={() => { sound.click(); order(id); }}>{label}</button></th>;
   return (
     <section class="ledger panel ship-book" aria-label="Your ships">
-      <button class="close" aria-label="Close" onClick={() => { game.shipsOpen = false; game.changed(); }}><svg viewBox="0 0 12 12"><path d="M2 2L10 10M10 2L2 10" /></svg></button>
+      <button class="close" aria-label="Close" onClick={() => { game.roll = null; game.changed(); }}><svg viewBox="0 0 12 12"><path d="M2 2L10 10M10 2L2 10" /></svg></button>
       <div class="scroll">
         <h1>Your ships</h1>
         <p class="dim">Pick as many as you like, and give them all the same work.</p>
         <div class="chips spaced">
           <button class={show === 'all' ? 'chip on' : 'chip'} onClick={() => { sound.click(); filter('all'); }}>All {all.length}</button>
-          {groups.map((g) => <button key={g} class={show === g ? 'chip on' : 'chip'} onClick={() => { sound.click(); filter(g); }}>{g} {all.filter((x) => x.work === g).length}</button>)}
+          {groups.filter((g) => !posts.has(g)).map((g) => <button key={g} class={show === g ? 'chip on' : 'chip'} onClick={() => { sound.click(); filter(g); }}>{g} {all.filter((x) => x.work === g).length}</button>)}
+          {posts.size > 0 && (
+            <select aria-label="Work for one station" value={posts.has(show) ? show : ''} onChange={(e) => { sound.click(); filter(e.currentTarget.value || 'all'); }}>
+              <option value="">At a station</option>
+              {[...posts].sort().map((g) => <option key={g} value={g}>{g}, {all.filter((x) => x.work === g).length}</option>)}
+            </select>
+          )}
         </div>
         <div class="sheet spaced">
           <table>
@@ -140,7 +146,16 @@ export function ShipBook(ctx: Ctx) {
         {chosen.length === 0 ? <p class="dim" aria-live="polite">{said || 'Nothing picked.'}</p> : (
           <>
             <p><b>{count(chosen.length, 'ship')}</b>{cost > 0 && <span class={cost > w.credits ? 'warn' : 'dim'}> Pilots for those without one cost {num(cost)}.</span>} {said && <span class="warn">{said}</span>}</p>
-            <div class="chips">{jobs.map((j) => <button key={j.key} class="chip" disabled={!!j.no} title={j.no ?? j.about} onClick={() => give(j)}>{j.label}</button>)}</div>
+            <div class="chips">{jobs.filter((j) => typeof j.to !== 'number').map((j) => <button key={j.key} class="chip" disabled={!!j.no} title={j.no ?? j.about} onClick={() => tell(j.label, cmd.assign(w, chosen, j.to))}>{j.label}</button>)}</div>
+            {jobs.some((j) => typeof j.to === 'number') && (
+              <div class="chips">
+                <button class="chip" title="One each to the stations with the fewest workers, until they run out" onClick={() => tell('off to where hands are short', cmd.assign(w, chosen, 'spread'))}>Wherever hands are short</button>
+                <select aria-label="Work for a station" value="" onChange={(e) => { const j = jobs.find((x) => x.key === e.currentTarget.value); e.currentTarget.value = ''; if (j) tell(j.label, cmd.assign(w, chosen, j.to)); }}>
+                  <option value="">Work for a station</option>
+                  {jobs.filter((j) => typeof j.to === 'number').map((j) => <option key={j.key} value={j.key} disabled={!!j.no}>{j.label.replace('Work for ', '')}{j.no ? ', full' : ''}</option>)}
+                </select>
+              </div>
+            )}
           </>
         )}
       </footer>

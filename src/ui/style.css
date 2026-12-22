@@ -538,7 +538,7 @@ body:not(.playing) #pins { display: none; }
 #ui .cover { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: auto; }
 .covered #pins { display: none; }
 .has-cover .foot { display: none; }
-.has-cover::before { content: ''; position: absolute; z-index: 0; inset: 0 auto 0 0; width: 460px; pointer-events: none; background: linear-gradient(90deg, rgb(7 4 17 / 0.88) 60%, transparent); }
+.has-cover::before { content: ''; position: absolute; z-index: 1; inset: 0 auto 0 0; width: 480px; pointer-events: none; background: linear-gradient(90deg, rgb(7 4 17 / 0.92) 30%, rgb(7 4 17 / 0.7) 62%, transparent); }
 .has-cover > .purse, .has-cover > .rail, .has-cover > .side-panel, .has-cover > .inspector, .has-cover > .news, .has-cover > .jump { z-index: 2; }
 .chart { touch-action: none; outline: none; cursor: grab; }
 .chart:active { cursor: grabbing; }
@@ -606,11 +606,21 @@ body:not(.playing) #pins { display: none; }
 .either small { display: block; color: var(--text); opacity: 0.8; }
 
 /* every ship at once */
-.ship-book { display: flex; flex-direction: column; }
+.ship-book { display: flex; flex-direction: column; width: min(730px, calc(100% - var(--rail) - 348px - var(--edge) * 2)); }
+.ship-book td .tag { margin-left: 6px; }
+.rules { display: grid; gap: 9px; margin-top: 14px; padding: 12px 14px; border-radius: 4px; background: rgb(150 120 230 / 0.09); }
+.rule { display: flex; align-items: center; gap: 10px; }
+.rule > span:not(.stepper) { flex: 1; line-height: 1.3; }
+.rule small { display: block; color: var(--dim); }
+label.rule { cursor: pointer; }
 .ship-book .scroll { flex: 1; height: auto; min-height: 0; }
 .ship-book th, .ship-book td { text-align: left; }
 .ship-book th:last-child, .ship-book td:last-child { text-align: right; }
-.ship-book td { max-width: 190px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ship-book td:first-child, .ship-book th:first-child { padding-left: 10px; }
+.ship-book table { width: 100%; }
+.ship-book th, .ship-book td { padding-right: 12px; }
+.ship-book th:last-child, .ship-book td:last-child { padding-right: 2px; }
+.ship-book td { max-width: 172px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ship-book tbody tr { cursor: pointer; }
 .ship-book th button { color: inherit; }
 .ship-book th button:hover { color: var(--text); }
@@ -620,12 +630,15 @@ body:not(.playing) #pins { display: none; }
 
 /* the war room */
 .table { background: radial-gradient(circle at 62% 45%, #1d1236, #0b0618 72%); overflow: hidden; }
-.table::before { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(0deg, rgb(180 160 240 / 0.05) 0 1px, transparent 1px 56px), repeating-linear-gradient(90deg, rgb(180 160 240 / 0.05) 0 1px, transparent 1px 56px); }
+.table::before { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(0deg, rgb(180 160 240 / 0.035) 0 1px, transparent 1px 56px), repeating-linear-gradient(90deg, rgb(180 160 240 / 0.035) 0 1px, transparent 1px 56px); }
+.table .land { mix-blend-mode: screen; }
+.table line.same { stroke: color-mix(in srgb, var(--hue) 60%, transparent); stroke-width: 2; }
+.table .rim { stroke: var(--hue); stroke-width: 1; opacity: 0.45; }
 .table svg { position: absolute; inset: 0; fill: none; }
 .table line { stroke: rgb(200 180 250 / 0.28); stroke-width: 1.5; }
 .table line.dead { stroke: rgb(255 195 107 / 0.35); stroke-dasharray: 2 7; }
-.table .disc { fill: color-mix(in srgb, var(--hue) 30%, #120a24); stroke: var(--hue); stroke-width: 2; }
-.table .unseen .disc { fill: #120a24; stroke-dasharray: 3 4; opacity: 0.7; }
+.table .unseen .disc { fill: #120a24; stroke: var(--hue); stroke-width: 1.5; stroke-dasharray: 3 4; opacity: 0.7; }
+.table .unseen .rim { display: none; }
 .table .claim { stroke-width: 4; }
 .table .aim { stroke: var(--lamp); stroke-width: 1.5; stroke-dasharray: 10 6; }
 .table .fire { fill: rgb(255 90 70 / 0.22); stroke: #ff6a55; animation: fire 1s ease-in-out infinite alternate; }
@@ -651,6 +664,7 @@ body:not(.playing) #pins { display: none; }
 .stores p { grid-column: 1 / -1; }
 .stores em { font-variant-numeric: tabular-nums; }
 .navy .sides { justify-content: flex-start; margin-top: 0; }
+.navy .stores + .warn { margin: 0 0 14px; }
 .navy .wing { margin: 0 -10px 4px; padding: 0; border: 0; border-radius: 4px; background: rgb(150 120 230 / 0.07); }
 .navy .wing.on { background: rgb(150 120 230 / 0.13); box-shadow: inset 2px 0 0 var(--lamp); }
 .navy .wing > .row { padding: 9px 12px; }
@@ -686,6 +700,9 @@ body:not(.playing) #pins { display: none; }
 .odds.even { color: #ffc36b !important; opacity: 1 !important; }
 .odds.ill { color: var(--bad) !important; opacity: 1 !important; }
 
+/* a card on the right pushes the news aside, and off where there is no room */
+.has-selection .news { right: calc(var(--edge) + 336px); }
+@media (max-width: 1500px) { .has-selection .news { display: none; } }
 @media (max-width: 1240px) {
   .ship-book td:nth-child(5), .ship-book th:nth-child(5) { display: none; }
 }
@@ -694,8 +711,16 @@ body:not(.playing) #pins { display: none; }
   .has-cover .side-panel { display: flex; width: auto; }
   .has-cover .star-card, .has-cover .target { z-index: 3; }
   .place-pin { width: 74px; margin: -14px 0 0 -37px; height: 44px; padding-top: 25px; }
-  .place-pin .name { font-size: 10.5px; }
+  .place-pin .name { font-size: 10.5px; opacity: 0; }
+  .place-pin.on .name { opacity: 1; }
+  .has-cover .side-panel { max-height: 36%; }
   .forces { top: 5px; } .forces i { font-size: 10px; line-height: 16px; min-width: 15px; }
   .wing-pin { font-size: 10.5px; padding: 0 5px; }
 }
 @media (prefers-reduced-motion: reduce) { .march, .table .fire { animation: none; } }
+/* low windows: a shorter rail */
+@media (max-height: 800px) and (min-width: 721px) {
+  .rail { gap: 3px; }
+  .rail button { height: 44px; padding: 4px 0 3px; }
+  .rail button svg { width: 17px; height: 17px; }
+}

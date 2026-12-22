@@ -24,6 +24,7 @@ import { Inspector } from './inspect';
 import { Lettering } from './lettering';
 import { Panel, TITLES } from './panels';
 import { ShipBook } from './ships';
+import { StationBook } from './roll';
 import { StarCard, StarChart, within } from './stars';
 import { WarMap } from './war';
 
@@ -37,7 +38,7 @@ export function Hud({ watch, ...ctx }: Ctx & { watch: () => void }) {
   const goal = goalFor(game);
   game.beckon = goal?.beckon;
   return (
-    <div class={`hud${game.selection ? ' has-selection' : ''}${game.panel ? ' has-panel' : ''}${game.page || game.shipsOpen ? ' has-book' : ''}${game.covered ? ' has-cover' : ''}`}>
+    <div class={`hud${game.selection ? ' has-selection' : ''}${game.panel ? ' has-panel' : ''}${game.page || game.roll ? ' has-book' : ''}${game.covered ? ' has-cover' : ''}`}>
       {game.covered && (game.panel === 'research' ? <StarChart {...ctx} /> : <WarMap {...ctx} />)}
       <Purse {...ctx} />
       {game.timeOpen && <Jump {...ctx} />}
@@ -45,6 +46,7 @@ export function Hud({ watch, ...ctx }: Ctx & { watch: () => void }) {
       <Panel {...ctx} beckon={goal?.beckon} />
       <Ledger {...ctx} />
       <ShipBook {...ctx} />
+      <StationBook {...ctx} />
       {game.covered && game.panel === 'research' && <StarCard {...ctx} />}
       <Inspector {...ctx} beckon={goal?.beckon} about={goal?.select?.kind === 'station' ? goal.select.id : undefined} />
       {game.won ? <Victory {...ctx} id={game.won} /> : (

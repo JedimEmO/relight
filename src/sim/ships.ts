@@ -327,7 +327,7 @@ function retreat(w: World, ship: Ship): void {
 
 /** A pilot with nothing to trade goes to see what is next door, so a small map never leaves one stuck. */
 function wander(w: World, ship: Ship): void {
-  if (ship.cargo || ship.post !== undefined || ship.pilot!.order === 'supply' || random(w) > 0.3) return;
+  if (ship.cargo || ship.post !== undefined || ['supply', 'build'].includes(ship.pilot!.order) || random(w) > 0.3) return;
   const chart = openChart(w);
   let best: { id: SectorId; far: number } | null = null;
   for (const id of sectorIds(w.galaxy)) {

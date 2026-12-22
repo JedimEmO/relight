@@ -155,10 +155,11 @@ export function orderWarships(w: World, kind: WarshipKind, n = 1, wing?: number,
 /** Every few seconds: managers and commanders order whatever they are short of. They never spend the last of the money. */
 export function stepStanding(w: World): void {
   for (const s of w.stations) {
-    if (s.owner !== 'player' || !s.manager || !s.roster) continue;
-    if (bound(w, s) >= Math.min(s.roster.n, berthsOf(w, s))) continue;
-    const plan = quote(w, s.roster.kind, undefined, 1, { post: s.id });
-    if (typeof plan !== 'string' && w.credits > totalOf(plan) * 1.5) orderShips(w, s.roster.kind, 1, { task: { post: s.id } });
+    if (s.owner !== 'player' || !s.manager) continue;
+    const { kind, n } = s.roster ?? w.house.workers;
+    if (bound(w, s) >= Math.min(n, berthsOf(w, s))) continue;
+    const plan = quote(w, kind, undefined, 1, { post: s.id });
+    if (typeof plan !== 'string' && w.credits > totalOf(plan) * 1.5) orderShips(w, kind, 1, { task: { post: s.id } });
   }
   for (const wing of w.navy.wings) {
     if (!wing.refill) continue;

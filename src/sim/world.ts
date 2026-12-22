@@ -9,7 +9,7 @@ import { between, random } from './rng';
 import { fleetOf, hasYard } from './yards';
 import type { FactionId, FitId, Fleet, ModuleId, OriginId, Power, PowerId, QuirkId, RawId, Relation, Ruler, Sector, SectorId, Ship, Station, World } from './types';
 
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 export const HAULERS: Record<PowerId | 'free', number> = { compact: 7, wrights: 7, orchid: 7, choir: 7, free: 9 };
 
 export function makeStation(w: World, name: string, owner: FactionId, sector: SectorId, slot: number, modules: ModuleId[]): Station {
@@ -83,7 +83,7 @@ export function createWorld(seed: number, origin: OriginId | null = 'captain', q
     version: SAVE_VERSION, seed, rng: seed | 0, tick: 0, nextId: 1, galaxy, lit: [],
     credits: TUNING.startCredits, insight: 0, tech: [], refined: {}, plan: [], sectors, stations: [], ships: [], powers, relations,
     hive: { fleet: fleet(0, 5), wakeAt: (quirks.includes('early') ? 1.75 : 3.5) * 3600, awake: false, grown: 0, pact: false },
-    seized: [], league: 0, sold: {},
+    seized: [], league: 0, sold: {}, house: { workers: { kind: 'freighter', n: 0 }, hire: false, lessons: false },
     colonies: {}, works: {}, court: [], hands: [], rival: { credits: quirks.includes('crowded') ? 12000 : 1500, bought: false },
     navy: { supply: 1, wings: [] }, battles: [], blockades: [], quirks, origin, treaties: [],
     pirates: { loot: 0, prowl: null, terms: 'none', returnAt: quirks.includes('pirates') ? 1200 : 3000, siege: 0 },

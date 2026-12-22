@@ -134,7 +134,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (game.storyOpen) game.storyOpen = false;
     else if (game.covered && (game.star || game.target)) game.star = game.target = null;
-    else if (game.shipsOpen && !game.selection) game.shipsOpen = false;
+    else if (game.roll && !game.selection) game.roll = null;
     else if (!game.selection) {
       if (game.page) game.read(null);
       else game.panel = null;
@@ -234,7 +234,7 @@ function frame(now: number): void {
   stage.chosen = game.selection?.kind === 'sector' ? game.selection.id : null;
   // Keep the middle of the map in the middle of what the panels leave free.
   const wide = innerWidth > 1000 && !game.away && game.world.origin;
-  stage.rig.toAside = wide ? ((game.page || game.shipsOpen ? 1080 : game.panel ? 444 : 104) - (game.selection || (game.covered && game.star) ? 348 : 0)) / 2 : game.away && innerWidth > 1000 ? 210 : 0;
+  stage.rig.toAside = wide ? ((game.page || game.roll ? 1190 : game.panel ? 444 : 104) - (game.selection || (game.covered && game.star) ? 348 : 0)) / 2 : game.away && innerWidth > 1000 ? 210 : 0;
   stage.rig.lift = innerWidth > 720 ? 26 : 60;
   if (director.active) {
     stage.rig.toAside = stage.rig.lift = 0;

@@ -183,7 +183,7 @@ function bot(): void {
   }
   crew(stations);
   const builds = sites > 0;
-  ships.forEach((s, i) => cmd.setOrder(w, s.id, builds && i % 2 === 0 ? 'supply' : 'free'));
+  ships.forEach((s, i) => cmd.setOrder(w, s.id, (builds || cmd.crownSite(w)) && i % 2 === 0 ? 'build' : 'free'));
 
   // Give rulers what they want when it is cheap, and call in what they owe.
   for (const p of POWERS) {

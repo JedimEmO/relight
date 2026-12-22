@@ -1,9 +1,10 @@
 import type { ComponentChildren } from 'preact';
+import { LEAGUE, inLeague, seized } from '../sim/politics';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import * as cmd from '../sim/commands';
 import { CLASS, FACTIONS, SHIP_STATS, WARSHIP_IDS, hullOf, isWarship } from '../sim/data';
 import { hostile, openChart } from '../sim/economy';
-import { DRILLS, KNACKS, LEVELS, ORDERS, ORDER_IDS, ROLLS, STANCES, STANCE_IDS, campaignFoes, count as tally, drillFor, levelOf, mayBuild, mostWings, odds, oddsText, pointless, shipsOf, sum, type Odds } from '../sim/fleets';
+import { DRILLS, KNACKS, LEVELS, ORDERS, ORDER_IDS, ROLLS, STANCES, STANCE_IDS, campaignFoes, count as tally, drillFor, levelOf, mayBuild, mostWings, odds, oddsText, outcome, pointless, shipsOf, sum, type Odds } from '../sim/fleets';
 import { defOf, hops, nameOf, sectorIds } from '../sim/nav';
 import { TAUGHT_SHIP } from '../sim/stars';
 import { navyBill } from '../sim/step';
@@ -224,6 +225,16 @@ function WingRow(ctx: Ctx & { wing: Wing; on: boolean }) {
 
 type Side = 'wings' | 'docks' | 'fights';
 
+/** What the powers make of all this. */
+function League({ game }: Ctx) {
+  const w = game.world;
+  const n = seized(w);
+  const foes = inLeague(w);
+  if (foes.length > 1) return <p class="warn">In league against you: the {list(foes.map((p) => FACTIONS[p].short))}. A peace takes them out of it, one by one.</p>;
+  if (w.league === 1) return <p class="warn">You hold {count(n, 'system')} you took by force. At {LEAGUE[1]}, every power that does not trust you joins in.</p>;
+  return null;
+}
+
 export function Navy(ctx: Ctx) {
   const { game, sound } = ctx;
   const w = game.world;
@@ -239,6 +250,7 @@ export function Navy(ctx: Ctx) {
           <p class="dim">{w.navy.supply <= 0.7 && 'Running dry. They draw arms from your own stations: make some in a foundry, or fill a bastion’s store. '}Pay is {num(navyBill(w))} a minute.</p>
         </div>
       )}
+      <League {...ctx} />
       <div class="tabs small sides" role="tablist">
         {([['wings', 'Wings'], ['docks', 'Drydocks'], ['fights', 'Fights']] as const).map(([id, label]) => (
           <button key={id} role="tab" aria-selected={side === id} class={side === id ? 'tab on' : 'tab'} onClick={() => { sound.click(); turn(id); }}>{label}{id === 'fights' && fighting > 0 && <i class="dot" title="Somebody is shooting" />}</button>
@@ -303,7 +315,7 @@ function Fights(ctx: Ctx) {
       {list_.map((b) => (
         <li key={b.id}>
           <button class={game.target === b.sector ? 'row on' : 'row'} onClick={() => { sound.click(); game.target = b.sector; game.changed(); }}>
-            <b>{shown(w, b.sector)}<em class={!b.over ? 'keen' : b.won ? 'call' : 'warn'}>{!b.over ? 'fighting now' : b.won ? 'won' : 'lost'}</em></b>
+            <b>{shown(w, b.sector)}<em class={!b.over ? 'keen' : outcome(b) === 'won' ? 'call' : outcome(b) === 'lost' ? 'warn' : 'dim'}>{!b.over ? 'fighting now' : outcome(b)}</em></b>
             <span class="dim">{b.wings.join(', ')} against {the(b.foe)}{b.over && `, ${clock(w.tick - b.last)} ago`}</span>
             <span>{side(b.ours, 'You sent')}. {side(b.theirs, 'They had')}.</span>
             <Losses b={b} />
@@ -327,6 +339,8 @@ const Losses = ({ b }: { b: Battle }) => (
 interface Spot { id: SectorId; x: number; y: number }
 
 /** The galaxy as a table to move wings around on. */
+const owned = (w: World, id: SectorId): FactionId | null => (w.sectors[id]!.discovered ? w.sectors[id]!.owner : null);
+
 export function WarMap(ctx: Ctx) {
   const { game, sound } = ctx;
   const ref = useRef<HTMLDivElement>(null);
@@ -344,13 +358,16 @@ export function WarMap(ctx: Ctx) {
   const next = cmd.scoutable(w);
   const ids = sectorIds(w.galaxy).filter((id) => w.sectors[id]!.discovered || next.includes(id));
   const phone = size.w <= 720;
-  const card = !phone && size.w > 1100 ? 348 : 0;
+  const card = !phone && size.w > 1100 ? (size.w > 1500 ? 348 : 300) : 0;
   // The panel covers the left of the table, and the card the right.
-  const box = phone ? { l: 44, r: size.w - 44, t: 130, b: size.h * 0.46 } : { l: 530, r: size.w - 60 - card, t: 74, b: size.h - 70 };
+  const box = phone ? { l: 36, r: size.w - 36, t: 168, b: size.h * 0.56 - 24 } : { l: 580, r: size.w - 70 - card, t: 74, b: size.h - 70 };
   const at = ids.map((id) => defOf(w, id).at);
   const [x0, x1, y0, y1] = [Math.min(...at.map((p) => p.x)), Math.max(...at.map((p) => p.x)), Math.min(...at.map((p) => p.y)), Math.max(...at.map((p) => p.y))];
-  const k = Math.min((box.r - box.l) / Math.max(1, x1 - x0), (box.b - box.t) / Math.max(1, y1 - y0), 0.62);
-  const spots = new Map<SectorId, Spot>(ids.map((id, i) => [id, { id, x: (box.l + box.r) / 2 + (at[i]!.x - (x0 + x1) / 2) * k, y: (box.t + box.b) / 2 + (at[i]!.y - (y0 + y1) / 2) * k }]));
+  // Only who is next to whom matters here, so the map may stretch a little to fit.
+  const [fx, fy] = [(box.r - box.l) / Math.max(1, x1 - x0), (box.b - box.t) / Math.max(1, y1 - y0)];
+  const [kx, ky] = [Math.min(fx, fy * 1.5, 0.62), Math.min(fy, fx * 1.7, 0.62)];
+  const land = Math.min(130, 300 * Math.min(kx, ky));
+  const spots = new Map<SectorId, Spot>(ids.map((id, i) => [id, { id, x: (box.l + box.r) / 2 + (at[i]!.x - (x0 + x1) / 2) * kx, y: (box.t + box.b) / 2 + (at[i]!.y - (y0 + y1) / 2) * ky }]));
   const here = new Map<SectorId, Map<FactionId, Ship[]>>();
   for (const s of w.ships) {
     if (!isWarship(s.kind) || s.owner === 'player' || !w.sectors[s.sector]!.discovered) continue;
@@ -369,7 +386,16 @@ export function WarMap(ctx: Ctx) {
       {size.w > 0 && (
         <>
           <svg width={size.w} height={size.h} aria-hidden="true">
-            {w.galaxy.links.filter((l) => spots.has(l.a) && spots.has(l.b)).map((l) => { const [a, b] = [spots.get(l.a)!, spots.get(l.b)!]; return <line key={l.id} x1={a.x} y1={a.y} x2={b.x} y2={b.y} class={l.dormant && !w.lit.includes(l.id) ? 'dead' : ''} />; })}
+            <defs>{[...new Set([...spots.keys()].map((id) => owned(w, id)))].flatMap((o) => [
+              <radialGradient key={`ball-${o}`} id={`ball-${o ?? 'none'}`} cx="0.32" cy="0.28" r="0.85"><stop offset="0" stop-color={`color-mix(in srgb, ${hueOf(o)} 78%, white)`} /><stop offset="0.42" stop-color={`color-mix(in srgb, ${hueOf(o)} 72%, #120a24)`} /><stop offset="1" stop-color={`color-mix(in srgb, ${hueOf(o)} 14%, #0a0516)`} /></radialGradient>,
+              <radialGradient key={o ?? 'none'} id={`land-${o ?? 'none'}`}><stop offset="0" stop-color={o === 'player' ? '#f0a836' : hueOf(o)} stop-opacity="0.3" /><stop offset="0.55" stop-color={o === 'player' ? '#f0a836' : hueOf(o)} stop-opacity="0.12" /><stop offset="1" stop-color={o === 'player' ? '#f0a836' : hueOf(o)} stop-opacity="0" /></radialGradient>,
+            ])}</defs>
+            <g class="land">{[...spots.values()].filter(({ id }) => owned(w, id)).map(({ id, x, y }) => <circle key={id} cx={x} cy={y} r={land} fill={`url(#land-${owned(w, id)})`} />)}</g>
+            {w.galaxy.links.filter((l) => spots.has(l.a) && spots.has(l.b)).map((l) => {
+              const [a, b] = [spots.get(l.a)!, spots.get(l.b)!];
+              const same = owned(w, l.a) !== null && owned(w, l.a) === owned(w, l.b);
+              return <line key={l.id} x1={a.x} y1={a.y} x2={b.x} y2={b.y} class={l.dormant && !w.lit.includes(l.id) ? 'dead' : same ? 'same' : ''} style={{ '--hue': hueOf(owned(w, l.a)) }} />;
+            })}
             {roads.map((r) => <path key={r.id} d={r.d} class={r.on ? 'march on' : 'march'} />)}
             {lit && wing && shipsOf(w, wing).length > 0 && whereabouts(w, wing) !== lit && <path d={line(road(whereabouts(w, wing), lit))} class="march maybe" />}
             {[...spots.values()].map(({ id, x, y }) => {
@@ -379,7 +405,8 @@ export function WarMap(ctx: Ctx) {
               return (
                 <g key={id} class={s.discovered ? '' : 'unseen'} style={{ '--hue': hueOf(s.discovered ? s.owner : null) }}>
                   {w.tick - s.lastFight < 8 && s.discovered && <circle cx={x} cy={y} r={r + 12} class="fire" />}
-                  <circle cx={x} cy={y} r={r} class="disc" />
+                  <circle cx={x} cy={y} r={r + 3} class="rim" />
+                  <circle cx={x} cy={y} r={r} class="disc" fill={`url(#ball-${owned(w, id) ?? 'none'})`} />
                   {target === id && <circle cx={x} cy={y} r={r + 9} class="aim" />}
                   {s.claim > 0.01 && s.claimant && <circle cx={x} cy={y} r={r + 5} class="claim" style={{ stroke: hueOf(s.claimant), strokeDasharray: `${ring * s.claim} ${ring}` }} transform={`rotate(-90 ${x} ${y})`} />}
                 </g>
@@ -402,7 +429,7 @@ export function WarMap(ctx: Ctx) {
             return <button key={x.id} class={x === wing ? 'wing-pin on' : 'wing-pin'} style={{ left: `${p.x}px`, top: `${p.y - (phone ? 12 : 21) - nth * 25}px` }} onClick={() => { sound.click(); game.wing = x.id; game.changed(); }}>{x.name} <b>{ships.length}</b></button>;
           })}
           {target ? <Target {...ctx} id={target} /> : !phone && <p class="hint" style={{ left: `${(box.l + box.r) / 2}px` }}>Pick a system to see who is there, and what would happen if you went.</p>}
-          {!phone && <p class="map-key"><i class="mine" />Your wings<i class="foe">3</i>Enemy warships<i>2</i>Other warships</p>}
+          {!phone && !target && <p class="map-key"><i class="mine" />Your wings<i class="foe">3</i>Enemy warships<i>2</i>Other warships</p>}
         </>
       )}
     </div>

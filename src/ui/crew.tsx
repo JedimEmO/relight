@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 import * as cmd from '../sim/commands';
+import { rosterOf } from '../sim/house';
 import { FIELDS, LEVELS, PERKS, POLICIES, POLICY_IDS, berthsOf, offerFor, reachOf, workersOf } from '../sim/crew';
 import { CIVIL_IDS, MARK_SPEED, MODULES, MOST_MARKS, SIDE, SIZES, SHIP_STATS, SPECS, WARES, specsFor } from '../sim/data';
 import { TAUGHT_SHIP } from '../sim/stars';
@@ -82,17 +83,17 @@ function Boss(ctx: Ctx & { station: Station; m: Manager }) {
 /** The manager orders ships for the empty berths, and again when one is lost. */
 function Keep({ game, sound, station: s, berths }: Ctx & { station: Station; berths: number }) {
   const w = game.world;
-  const n = s.roster?.n ?? 0;
+  const n = rosterOf(w, s).n;
   const own = yardsFor(w).some((x) => x.owner === 'player');
   const kinds = CIVIL_IDS.filter((k) => k === 'freighter' || k === 'hauler' || (own && has(w, TAUGHT_SHIP[k]!)));
-  const kind = s.roster?.kind ?? 'freighter';
+  const kind = rosterOf(w, s).kind;
   const set = (k: CivilKind, to: number) => { sound.click(); cmd.keepWorkers(w, s.id, k, to); game.changed(); };
   return (
     <div class="keep">
       <span>Always have</span>
       <span class="stepper" role="group" aria-label="Workers to keep"><button aria-label="One fewer" disabled={!n} onClick={() => set(kind, n - 1)}>−</button><b>{n}</b><button aria-label="One more" disabled={n >= berths} onClick={() => set(kind, n + 1)}>+</button></span>
       <select aria-label="What they fly" value={kind} onChange={(e) => set(e.currentTarget.value as CivilKind, Math.max(1, n))}>{kinds.map((k) => <option key={k} value={k}>{SHIP_STATS[k].name.toLowerCase()}s</option>)}</select>
-      <small class="dim">{n ? `${s.manager!.name} orders what is missing, pilots and all, while you have half as much again as it costs.` : 'Set a number, and the manager buys ships until there are that many.'}</small>
+      <small class="dim">{!s.roster && n ? 'The rule for all your stations. Change it here for this one alone.' : n ? `${s.manager!.name} orders what is missing, pilots and all, while you have half as much again as it costs.` : 'Set a number, and the manager buys ships until there are that many.'}</small>
     </div>
   );
 }

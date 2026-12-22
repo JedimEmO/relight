@@ -86,10 +86,10 @@ try {
   const before = await page.evaluate(() => {
     const { game } = window.relight;
     game.save();
-    const raw = JSON.parse(localStorage.getItem('relight.galaxy')!);
+    const raw = JSON.parse(localStorage.getItem('relight.stars')!);
     game.save = () => {};
     raw.savedAt -= 3 * 3600 * 1000;
-    localStorage.setItem('relight.galaxy', JSON.stringify(raw));
+    localStorage.setItem('relight.stars', JSON.stringify(raw));
     return { tick: raw.world.tick as number, trips: raw.world.stats.trips as number };
   });
   await page.goto(url);

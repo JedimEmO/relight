@@ -60,7 +60,7 @@ function Company(ctx: Ctx & { beckon?: string }) {
           </li>
         ))}
       </ul>
-      {ships.length > 2 && <button class="act" aria-expanded={game.shipsOpen} onClick={() => { sound.click(); game.shipsOpen = !game.shipsOpen; game.selection = null; game.changed(); }}><span>Manage all {ships.length} ships<small>Give many of them the same work at once</small></span></button>}
+      {ships.length > 2 && <Roll {...ctx} which="ships" label={`Manage all ${ships.length} ships`} about="Give many of them the same work at once" />}
       {w.stats.trips > 0 && (
         <div class={beckon === 'buy' ? 'picker beckon-box' : 'picker'}>
           <OrderShips {...ctx} />
@@ -70,7 +70,7 @@ function Company(ctx: Ctx & { beckon?: string }) {
         <>
           <h2>Stations</h2>
           <ul class="rows">
-            {stations.map((s) => (
+            {(stations.length > 7 ? stations.slice(0, 6) : stations).map((s) => (
               <li key={s.id}>
                 <button class={picked('station', s.id) ? 'row go on' : 'row go'} onClick={() => { sound.click(); visit(ctx, { kind: 'station', id: s.id }); }}>
                   <b>{s.name}{s.manager && offerFor(s.manager) && <i class="tag">{s.manager.name.split(' ')[0]} can learn something</i>}</b>
@@ -79,6 +79,7 @@ function Company(ctx: Ctx & { beckon?: string }) {
               </li>
             ))}
           </ul>
+          <Roll {...ctx} which="stations" label={stations.length > 1 ? `Manage all ${stations.length} stations` : 'Standing orders'} about="Managers, workers, and rules for every station" />
         </>
       )}
       {stations.length > 1 && <p class="dim">Running {stations.length} stations costs {num(overheadOf(w))} credits a minute. Each new one makes all of them a little dearer.</p>}
@@ -90,6 +91,11 @@ function Company(ctx: Ctx & { beckon?: string }) {
     </>
   );
 }
+
+/** Opens or closes one of the big tables. */
+const Roll = ({ game, sound, which, label, about }: Ctx & { which: 'ships' | 'stations'; label: string; about: string }) => (
+  <button class="act" aria-expanded={game.roll === which} onClick={() => { sound.click(); game.roll = game.roll === which ? null : which; game.selection = null; game.changed(); }}><span>{label}<small>{about}</small></span></button>
+);
 
 /** The other company, measured against yours. */
 function Competition({ game }: Ctx) {

@@ -68,8 +68,8 @@ export class Game {
   /** The wing on top in the war room, and the system it is looking at. */
   wing: number | null = null;
   target: SectorId | null = null;
-  /** The table of every ship, beside the company panel. */
-  shipsOpen = false;
+  /** The table of every ship or station, beside the company panel. */
+  roll: 'ships' | 'stations' | null = null;
   /** 0..1 between the last tick and the next. */
   phase = 0;
   /** Things that happened because of a button, shown with the next tick. */
@@ -116,7 +116,7 @@ export class Game {
   open(panel: PanelId | null): void {
     this.panel = this.panel === panel ? null : panel;
     if (this.panel !== 'economy') this.ware = this.page = null;
-    this.shipsOpen = false;
+    this.roll = null;
     // The charts take the whole window, so nothing on the map can stay picked.
     if (this.covered) this.selection = null;
     // A phone has room for one sheet.
@@ -135,7 +135,7 @@ export class Game {
 
   select(s: Selection): void {
     if (s && window.innerWidth <= TIGHT) this.page = this.ware = null;
-    if (s && window.innerWidth <= TIGHT) this.shipsOpen = false;
+    if (s && window.innerWidth <= TIGHT) this.roll = null;
     if (s && this.covered) this.panel = null;
     this.selection = s;
     this.preview = null;

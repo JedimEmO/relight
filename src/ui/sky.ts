@@ -101,6 +101,8 @@ export class Sky {
   private height = 0;
   private light = new Map<string, Light>();
   private plan = new Set<string>();
+  /** Stars next to one that could be lit. */
+  private next = new Set<string>();
   private bursts: { id: string; at: number }[] = [];
   private known = -1;
   private last = 0;
@@ -176,6 +178,11 @@ export class Sky {
     this.light.clear();
     for (const id of STAR_IDS) this.light.set(id, lightOf(w, id));
     this.plan = new Set(w.plan.map(bare));
+    this.next.clear();
+    for (const [a, b] of LINES) {
+      if (this.light.get(a) === 'open') this.next.add(b);
+      if (this.light.get(b) === 'open') this.next.add(a);
+    }
     const n = STAR_IDS.filter((id) => has(w, id)).length + Object.values(w.refined).reduce((a, b) => a + b, 0);
     if (this.known >= 0 && n > this.known) {
       const id = [...w.tech].reverse().map(bare).find((t) => STARS[t]);
@@ -444,7 +451,9 @@ export class Sky {
       if (look === 'open') return k > 0.36 ? 2 : 9;
       if (s.kind === 'key') return k > 0.42 ? 3 : 9;
       if (look === 'lit') return k > 0.62 ? 5 : 9;
-      return s.kind === 'new' ? (k > 0.66 ? 4 : 9) : k > 0.88 ? 6 : 9;
+      // One step beyond what can be learned now is worth reading. The rest waits until somebody leans in.
+      if (this.next.has(s.id)) return k > 0.55 ? 4 : 9;
+      return s.kind === 'new' ? (k > 1.15 ? 6 : 9) : k > 1.3 ? 7 : 9;
     };
     const list = Object.values(STARS).map((s) => [rank(s), s] as const).filter(([r]) => r < 9).sort((a, b) => a[0] - b[0]);
     const taken: [number, number, number, number][] = [];
@@ -467,7 +476,7 @@ export class Sky {
       const look = light.get(s.id);
       g.strokeStyle = 'rgb(7 4 17 / 0.85)';
       g.lineWidth = 4;
-      g.fillStyle = r === 0 ? '#fff' : plan.has(s.id) ? LAMP : look === 'lit' ? HOUSES[s.house].hue : look === 'open' ? '#f1eafd' : look === 'shut' ? '#766a94' : '#a99dc6';
+      g.fillStyle = r === 0 ? '#fff' : plan.has(s.id) ? LAMP : look === 'lit' ? HOUSES[s.house].hue : look === 'open' ? '#f1eafd' : look === 'shut' ? '#766a94' : this.next.has(s.id) ? '#a99dc6' : '#8478a6';
       g.strokeText(text, p.x, (box[1] + box[3]) / 2);
       g.fillText(text, p.x, (box[1] + box[3]) / 2);
     }

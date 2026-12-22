@@ -145,7 +145,7 @@ export type PathNode =
 export interface Job { ware: WareId; qty: number; from: number; to: number }
 
 /** `sell:<power>` sells only to that power. */
-export type PilotOrder = 'free' | 'contracts' | 'supply' | `sell:${PowerId}`;
+export type PilotOrder = 'free' | 'contracts' | 'supply' | 'build' | `sell:${PowerId}`;
 
 export interface Pilot { name: string; level: number; xp: number; order: PilotOrder }
 
@@ -291,6 +291,8 @@ export type WingOrder = 'guard' | 'defend' | 'escort' | 'raid' | 'blockade' | 'c
 export type StanceId = 'careful' | 'steady' | 'bitter';
 export type DrillId = 'broadside' | 'screen' | 'forced' | 'plunder' | 'quarter' | 'storm' | 'pack' | 'anvil' | 'marksman' | 'surgeon' | 'lamplighter' | 'homeguard';
 export type KnackId = 'bold' | 'careful' | 'thrifty' | 'hunter';
+/** What every station does unless told otherwise: ships to keep, whether to hire a manager, and who picks what they learn. */
+export interface House { workers: { kind: CivilKind; n: number }; hire: boolean; lessons: boolean }
 /** `offers` is two choices to a level, known from the first day. */
 export interface Commander { name: string; knack: KnackId; xp: number; offers: [DrillId, DrillId][]; drills: DrillId[] }
 export interface Wing {
@@ -376,6 +378,8 @@ export interface World {
   ships: Ship[];
   powers: Record<PowerId, Power>;
   relations: Relation[];
+  /** Rules for every station at once. */
+  house: House;
   /** Which goods the player's ships have sold at each station, a bit for every good. */
   sold: Record<number, number>;
   /** Systems the player took from the powers by force, and how the powers feel about that: calm, uneasy, or in league. */

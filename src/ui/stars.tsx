@@ -194,7 +194,7 @@ export function Research(ctx: Ctx & { beckon?: string }) {
       {hits ? (
         <div class="rows hits">
           {!hits.length && <p class="dim">{search.kind === 'reach' ? 'Nothing yet. A plan will use the insight as it comes in.' : 'No star like that.'}</p>}
-          {hits.slice(0, 40).map((id) => <StarRow key={id} {...ctx} id={id} />)}
+          {[...hits].sort((a, b) => Number(has(w, a)) - Number(has(w, b))).slice(0, 40).map((id) => <StarRow key={id} {...ctx} id={id} />)}
           {hits.length > 40 && <p class="dim">And {hits.length - 40} more, all marked on the chart.</p>}
         </div>
       ) : (

@@ -11,6 +11,7 @@ import { TEMPERS, TREATIES, draft, favourOf, plea, treaty } from './rulers';
 import { dropJob, flyTo, startDeal, stationById } from './ships';
 import { STORIES } from './stories';
 import { STARS, TAUGHT, has, lore, spared } from './stars';
+import { shorthanded } from './house';
 import { crownGoods } from './step';
 import { buildDiscount, slotsOf } from './tech';
 import type { CivilKind, DrillId, FocusId, Manager, ModuleId, PerkId, PilotOrder, PolicyId, PowerId, SectorId, Signal, SpecId, StanceId, Station, StationModule, Stock, TreatyId, WareId, WarshipKind, Wing, WingOrder, World } from './types';
@@ -58,8 +59,8 @@ export function setOrder(w: World, shipId: number, order: PilotOrder): void {
   if (ship?.pilot) ship.pilot.order = order;
 }
 
-/** What a ship can be told to do for good: one of the pilot's orders, or a post at a station. */
-export type Assignment = PilotOrder | number;
+/** What a ship can be told to do for good: one of the pilot's orders, a post at a station, or a post wherever hands are short. */
+export type Assignment = PilotOrder | number | 'spread';
 /** Hires whoever is missing and gives every ship the same orders. Stops when berths or money run out. */
 export function assign(w: World, ids: number[], to: Assignment): { done: number; no: Refusal } {
   let done = 0;
@@ -67,12 +68,17 @@ export function assign(w: World, ids: number[], to: Assignment): { done: number;
   for (const id of ids) {
     const ship = shipById(w, id);
     if (!ship || isWarship(ship.kind)) continue;
+    const post = to === 'spread' ? shorthanded(w)?.id : to;
+    if (post === undefined) {
+      no = 'Every berth is taken.';
+      break;
+    }
     no = ship.pilot ? null : hirePilot(w, id);
     if (!no) {
-      if (typeof to === 'number') no = postShip(w, id, to);
+      if (typeof post === 'number') no = postShip(w, id, post);
       else {
         postShip(w, id, null);
-        setOrder(w, id, to);
+        setOrder(w, id, post as PilotOrder);
       }
     }
     if (no) break;
@@ -91,7 +97,8 @@ export function keepWorkers(w: World, stationId: number, kind: CivilKind, n: num
   const s = stationById(w, stationId);
   if (!s || s.owner !== 'player') return 'Not your station.';
   if (!s.manager) return 'Hire a manager first.';
-  if (n <= 0) delete s.roster;
+  // Nought is a rule of its own when the company has one for everybody.
+  if (n <= 0 && !w.house.workers.n) delete s.roster;
   else s.roster = { kind, n: Math.min(n, berthsOf(w, s)) };
   return null;
 }

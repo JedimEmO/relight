@@ -13,6 +13,7 @@ export function jobsFor(w: World): Work[] {
   return [
     { key: 'free', label: 'Any profit', about: 'Takes the best deal in range.', to: 'free' },
     { key: 'contracts', label: 'Contracts first', about: 'Fills any contract in range that can still be met. Otherwise takes the best deal.', to: 'contracts' },
+    { key: 'build', label: 'Building sites first', about: 'Brings whatever your sites, gates and shipyards are waiting for. Otherwise works for your stations.', to: 'build' },
     { key: 'supply', label: 'My stations', about: 'Hauls to and from your own stations and building sites.', to: 'supply' },
     ...cmd.playerStations(w).filter((s) => s.manager).map((s): Work => {
       const [have, room] = [bound(w, s), berthsOf(w, s)];
@@ -21,4 +22,4 @@ export function jobsFor(w: World): Work[] {
     ...met.map((p): Work => ({ key: `sell:${p}`, label: `Supply the ${FACTIONS[p].short}`, about: 'Sells only to them. Keeps them fed, armed and grateful.', to: `sell:${p}` as PilotOrder, ...(hostileTo(w, p) ? { no: 'They will not trade with you.' } : {}) })),
   ];
 }
-export const taskOf = (j: Work): Task => (typeof j.to === 'number' ? { post: j.to } : { order: j.to });
+export const taskOf = (j: Work): Task => (typeof j.to === 'number' ? { post: j.to } : { order: j.to as PilotOrder });
