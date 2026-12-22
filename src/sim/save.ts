@@ -13,6 +13,8 @@ export function unpack(text: string): Save | null {
   try {
     const save = JSON.parse(text) as Save;
     if (save.world?.version !== SAVE_VERSION || !Number.isFinite(save.savedAt)) return null;
+    // Games from before stations had managers.
+    save.world.hands ??= [];
     rebuildReservations(save.world);
     return save;
   } catch {

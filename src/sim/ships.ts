@@ -1,4 +1,5 @@
 import { spend, tallyOf } from './books';
+import { bossOf, knows, learn } from './crew';
 import { CIVIL, FACTIONS, SHIP_STATS, TUNING, WARES, hullOf, isWarship } from './data';
 import {
   askPrice, bidPrice, chartFor, creditDelivery, emptyStock, findDeals, isPower, mayTrade, openChart, projectGap, purse, refresh, room, type Deal,
@@ -7,7 +8,7 @@ import { report } from './events';
 import { defOf, gateAt, hops, nameOf, pathTo, sectorIds, type Chart, type Place } from './nav';
 import { pick, random } from './rng';
 import { oblige } from './rulers';
-import { has, saleBonus, speedOf } from './tech';
+import { has, salesOf, speedOf } from './tech';
 import type { CivilKind, FactionId, SectorId, Ship, Signal, Station, WareId, World } from './types';
 
 export const stationById = (w: World, id: number) => w.stations.find((s) => s.id === id);
@@ -155,7 +156,7 @@ function unload(w: World, ship: Ship, signals: Signal[]): void {
   to.incoming[job.ware] = Math.max(0, to.incoming[job.ware] - job.qty);
   let qty = Math.min(cargo.qty, room(to, job.ware));
   const own = to.owner === ship.owner;
-  const price = bidPrice(to, job.ware, qty) * (ship.owner === 'player' && !own ? saleBonus(w) : 1);
+  const price = bidPrice(to, job.ware, qty) * (ship.owner === 'player' && !own ? salesOf(w, ship) : 1);
   const buys = to.owner === 'player' && !own;
   if (!own) qty = Math.min(qty, Math.floor((purse(w, to.owner) * 2) / price));
   if (qty > 0) {
@@ -195,6 +196,8 @@ function unload(w: World, ship: Ship, signals: Signal[]): void {
       oblige(w, to.owner, job.ware, qty);
       fulfil(w, to, job.ware, qty, signals);
       signals.push({ type: 'income', x: to.x, y: to.y, amount: income - owed, ship: ship.id });
+      const boss = bossOf(w, ship);
+      if (boss) learn(boss, job.ware, qty);
       train(w, ship, signals);
     }
   }
@@ -208,7 +211,7 @@ function unload(w: World, ship: Ship, signals: Signal[]): void {
 function train(w: World, ship: Ship, signals: Signal[]): void {
   const pilot = ship.pilot;
   if (!pilot) return;
-  pilot.xp += has(w, 'ledgers') ? 2 : 1;
+  pilot.xp += (has(w, 'ledgers') ? 2 : 1) * (ship.post !== undefined && knows(bossOf(w, ship), 'mentor') ? 2 : 1);
   const next = TUNING.pilotLevels[pilot.level];
   if (next !== undefined && pilot.xp >= next) {
     pilot.level++;
@@ -294,7 +297,7 @@ function retreat(w: World, ship: Ship): void {
 
 /** A pilot with nothing to trade goes to see what is next door, so a small map never leaves one stuck. */
 function wander(w: World, ship: Ship): void {
-  if (ship.cargo || ship.pilot!.order === 'supply' || random(w) > 0.3) return;
+  if (ship.cargo || ship.post !== undefined || ship.pilot!.order === 'supply' || random(w) > 0.3) return;
   const chart = openChart(w);
   let best: { id: SectorId; far: number } | null = null;
   for (const id of sectorIds(w.galaxy)) {

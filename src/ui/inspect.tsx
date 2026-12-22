@@ -8,7 +8,7 @@ import { askPrice, available, bidPrice, buys, findDeals, hostileTo, isPower, que
 import { defOf, nameOf } from '../sim/nav';
 import { scarcest } from '../sim/rival';
 import { stationById } from '../sim/ships';
-import { has, holdOf, maxModules } from '../sim/tech';
+import { has, holdOf, slotsOf } from '../sim/tech';
 import { hasYard } from '../sim/yards';
 import type { CivilKind, ModuleId, PilotOrder, PowerId, RawId, SectorId, Ship, Station, WareId } from '../sim/types';
 import { Buy, clock, doing, Goods, heldLine, hueOf, list, Meter, mood, moduleNames, num, ProjectList, visit, type Ctx } from './bits';
@@ -231,7 +231,7 @@ function StationCard(ctx: Ctx & { station: Station }) {
               </li>
             ))}
           </ul>
-          <h2>Modules{mine && <span class="dim"> {s.modules.length} of {maxModules(w)}</span>}</h2>
+          <h2>Modules{mine && <span class="dim"> {s.modules.length} of {slotsOf(w, s)}</span>}</h2>
           <ul class="modules">
             {s.modules.map((m, i) => (
               <li key={i} title={MODULES[m.id].about}>
@@ -244,7 +244,7 @@ function StationCard(ctx: Ctx & { station: Station }) {
       )}
       {mine && s.modules.some((m) => m.id === 'drydock') && <Slip {...ctx} station={s} />}
       {hasYard(s) && !dark && <Yard {...ctx} station={s} />}
-      {mine && !s.project && s.modules.length < maxModules(w) && (
+      {mine && !s.project && s.modules.length < slotsOf(w, s) && (
         <>
           <h2>Add a module</h2>
           <ModulePicker {...ctx} sector={s.sector} base={0} run={(id) => cmd.addModule(w, s.id, id)} />

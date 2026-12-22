@@ -1,3 +1,4 @@
+import { knows } from './crew';
 import { had } from './data';
 import { report } from './events';
 import { nameOf } from './nav';
@@ -77,23 +78,24 @@ export function boon(w: World, id: SectorId, what: Effect): number {
   return sum;
 }
 
-/** Habitats, how many of them run, and how many have luxuries and medicine as well. */
-function homes(w: World, id: SectorId): { all: number; lit: number; joy: number; health: number } {
-  let [all, lit, joy, health] = [0, 0, 0, 0];
+/** Habitats, how many of them run, how many have luxuries and medicine as well, and how many people fit. */
+function homes(w: World, id: SectorId): { all: number; lit: number; joy: number; health: number; room: number } {
+  let [all, lit, joy, health, room] = [0, 0, 0, 0, TENTS];
   for (const s of w.stations) {
     if (s.sector !== id || s.owner !== 'player') continue;
     for (const m of s.modules) {
       if (m.id !== 'habitat') continue;
       all++;
+      room += PER_HABITAT * (1 + 0.25 * (m.mark ?? 0)) * (m.spec === 'terraces' ? 1.6 : 1);
       if (!m.running) continue;
       lit++;
       if (had(m, 'luxuries')) joy++;
       if (had(m, 'medicine')) health++;
     }
   }
-  return { all, lit, joy, health };
+  return { all, lit, joy, health, room: Math.round(room) };
 }
-export const roomAt = (w: World, id: SectorId): number => TENTS + homes(w, id).all * PER_HABITAT;
+export const roomAt = (w: World, id: SectorId): number => homes(w, id).room;
 /** Credits a minute. */
 export const taxOf = (w: World, id: SectorId): number => (colonyAt(w, id)?.people ?? 0) * 3 * (1 + 0.5 * (colonyAt(w, id)?.joy ?? 0)) * Math.max(0, 1 + boon(w, id, 'tax'));
 
@@ -128,13 +130,13 @@ export function stepColonies(w: World, signals: Signal[]): void {
       if (c.people > 5) c.people *= 0.99;
       continue;
     }
-    const { all, lit, joy, health } = homes(w, id);
+    const { all, lit, joy, health, room } = homes(w, id);
     c.fed += ((all ? lit / all : 1) - c.fed) * 0.2;
     c.joy += ((all ? joy / all : 0) - c.joy) * 0.2;
     c.health += ((all ? health / all : 0) - c.health) * 0.2;
-    const room = TENTS + all * PER_HABITAT;
+    const kind = w.stations.some((s) => s.sector === id && knows(s, 'kindly')) ? 1.3 : 1;
     if (c.fed < 0.45 || c.people > room) c.people = Math.max(1, c.people * 0.985);
-    else c.people = Math.min(room, c.people + Math.max(0.2, c.people * 0.03) * (1.05 - c.people / room) * c.fed * (1 + 0.6 * c.health) * Math.max(0.2, 1 + boon(w, id, 'growth')) * (w.origin === 'steward' ? 1.4 : 1));
+    else c.people = Math.min(room, c.people + Math.max(0.2, c.people * 0.03) * (1.05 - c.people / room) * c.fed * (1 + 0.6 * c.health) * Math.max(0.2, 1 + boon(w, id, 'growth')) * kind * (w.origin === 'steward' ? 1.4 : 1));
     const tax = taxOf(w, id);
     w.credits += tax;
     w.stats.revenue += tax;

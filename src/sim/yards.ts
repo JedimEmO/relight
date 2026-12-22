@@ -37,7 +37,8 @@ const priceOf = (goods: Partial<Stock>, at: (k: WareId, n: number) => number) =>
 /** What the goods for an order cost this yard today, against list price. War makes ships dear. */
 const pinch = (s: Station, goods: Partial<Stock>) => Math.min(1.7, Math.max(0.85, priceOf(goods, (k, n) => bidPrice(s, k, n)) / priceOf(goods, (k) => WARES[k].base)));
 /** What anyone else pays the player for a ship. */
-export const salePrice = (kind: CivilKind) => Math.round((priceOf(CIVIL[kind].goods, (k) => WARES[k].base) * 1.45 + CIVIL[kind].fee) / 50) * 50;
+export const salePrice = (kind: CivilKind, s?: Station) =>
+  Math.round(((priceOf(CIVIL[kind].goods, (k) => WARES[k].base) * 1.45 + CIVIL[kind].fee) * (s?.modules.some((m) => m.spec === 'showroom') ? 1.25 : 1)) / 50) * 50;
 
 /** What the player pays to have a ship built there. At home that is wages only: the goods have to be brought. */
 export function orderPrice(w: World, s: Station, kind: CivilKind): number {
@@ -117,7 +118,7 @@ export function commission(w: World, who: FactionId, kind: CivilKind): Station |
   const bias = (s: Station) => (s.owner === 'player' ? (!isPower(who) || trustedBy(w, who) ? -20 : 40) : s.owner === who ? 0 : 40);
   const s = yards.sort((a, b) => wait(a) + bias(a) - wait(b) - bias(b))[0];
   if (!s) return null;
-  s.queue.push({ id: w.nextId++, kind, for: who, paid: s.owner === who ? 0 : salePrice(kind) });
+  s.queue.push({ id: w.nextId++, kind, for: who, paid: s.owner === who ? 0 : salePrice(kind, s) });
   return s;
 }
 
@@ -143,7 +144,8 @@ export function launch(w: World, s: Station, o: Order, signals: Signal[]): void 
   const used = new Set(w.ships.map((k) => k.name));
   const names = isCivil(o) ? SHIP_NAMES : WARSHIP_NAMES;
   const name = o.for === 'player' ? (names.find((n) => !used.has(n)) ?? `Hull ${w.nextId}`) : '';
-  const ship = makeShip(w, o.kind, o.for, s, name, o.fit);
+  const plated = !isCivil(o) && s.modules.some((m) => m.id === 'drydock' && m.spec === 'plated');
+  const ship = makeShip(w, o.kind, o.for, s, name, o.fit ?? (plated ? 'shielded' : undefined));
   const what = SHIP_STATS[o.kind].name.toLowerCase();
   if (o.for === 'player') {
     signals.push({ type: 'built', station: s.id });

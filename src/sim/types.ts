@@ -64,13 +64,36 @@ export interface StationModule {
   had?: number;
   /** The ship on this slip. */
   building?: Order;
+  /** Times it has been improved. The second time it also picks something to be good at. */
+  mark?: number;
+  spec?: SpecId;
+  /** How fast it runs and how much it uses, next to its recipe. Worked out by `refresh`. Missing means one. */
+  speed?: number;
+  thrift?: number;
 }
+
+/** What a module can turn into, once. */
+export type SpecId = 'deep' | 'sift' | 'quick' | 'thrifty' | 'terraces' | 'arcade' | 'long' | 'salon' | 'showroom' | 'plated' | 'guns' | 'walls' | 'vault' | 'berths';
+
+/* ---------- who runs a station ---------- */
+
+export type FieldId = 'foreman' | 'harbour' | 'bursar';
+export type PerkId = 'brisk' | 'sparing' | 'digger' | 'refiner' | 'maker' | 'tinkerer'
+  | 'stevedore' | 'swift' | 'dispatcher' | 'mentor' | 'roster' | 'stores' | 'haggler'
+  | 'landlord' | 'kindly' | 'curious' | 'warden' | 'host' | 'solo' | 'builder';
+/** `offers` is their whole career, two choices to a level, known from the day they apply. */
+export interface Manager { name: string; field: FieldId; xp: number; level: number; offers: [PerkId, PerkId][]; perks: PerkId[] }
+/** What a manager has the station's ships do first. */
+export type PolicyId = 'even' | 'stock' | 'sell' | 'family';
 
 /** Goods still to be delivered before a thing exists. */
 export interface Project {
-  kind: 'station' | 'module' | 'gate' | 'crown' | 'work';
+  kind: 'station' | 'module' | 'upgrade' | 'expand' | 'gate' | 'crown' | 'work';
   focus?: FocusId;
   module?: ModuleId;
+  /** Which module is being improved, and into what. */
+  at?: number;
+  spec?: SpecId;
   link?: string;
   need: Partial<Stock>;
   got: Partial<Stock>;
@@ -103,6 +126,10 @@ export interface Station {
   queue: Order[];
   /** A yard of the player's that builds for anyone who asks. */
   open?: boolean;
+  /** Times it has been expanded. */
+  size?: number;
+  manager?: Manager;
+  policy?: PolicyId;
 }
 
 export type PathNode =
@@ -140,6 +167,8 @@ export interface Ship {
   pilot: Pilot | null;
   /** Ship id being shot at, for tracers. */
   target: number | null;
+  /** The station of the player's this ship works for. Its manager picks the jobs. */
+  post?: number;
   /** The player's warships: which wing they fly in. */
   wing?: number;
   /** Searches in a row that found nothing. A pilot with no work asks less and less often. */
@@ -318,6 +347,8 @@ export interface World {
   works: Partial<Record<FocusId, SectorId>>;
   /** People who would like to govern something. */
   court: Governor[];
+  /** People who would like to run a station. */
+  hands: Manager[];
   /** The other company. */
   rival: { credits: number; bought: boolean };
   /** The player's warships. There is always at least one wing. */

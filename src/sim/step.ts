@@ -1,7 +1,8 @@
 import { keepBooks, spend, tallyOf } from './books';
 import { boon, cities, hasWork, rankAt, stepColonies } from './colonies';
-import { CIVIL, EXTRAS, MODULES, POWERS, SIDES, TUNING, WARES, WARE_IDS, WARSHIP_COST, had } from './data';
-import { emptyFlows, isPower, isSite, overrun, refresh } from './economy';
+import { WAGE, knows, learn, stepCrew } from './crew';
+import { CIVIL, EXTRAS, MODULES, POWERS, SIDE, SIDES, SIZES, TUNING, WARES, WARE_IDS, WARSHIP_COST, had } from './data';
+import { emptyFlows, isPower, isSite, overrun, refresh, shiftStanding } from './economy';
 import { report } from './events';
 import { stepPirates } from './pirates';
 import { stepRival } from './rival';
@@ -19,8 +20,9 @@ import { goodsFor, launch, nextFor, secondsFor, stepYards } from './yards';
 /** Recipes as lists, because this loop runs for every module every second. */
 const list = (s: Partial<Stock>) => Object.entries(s) as [WareId, number][];
 const RECIPE = Object.fromEntries(Object.entries(MODULES).map(([id, d]) => [id, { input: list(d.input), output: list(d.output), extra: list(d.extra ?? {}) }])) as Record<ModuleId, { input: [WareId, number][]; output: [WareId, number][]; extra: [WareId, number][] }>;
-/** A module with fresh spare parts. */
-const OILED = 1.1;
+/** What fresh spare parts do for a module, and what they do with somebody who knows how to fit them. */
+const OILED = 0.1;
+const WELL_OILED = 0.2;
 /** What luxuries and medicine each add to a habitat's tax. */
 const COMFORT = { luxuries: 0.6, medicine: 0.2 };
 
@@ -61,6 +63,7 @@ function produce(w: World, s: Station, signals: Signal[]): void {
   const dark = overrun(w, s);
   const rate = workRate(w, s);
   const slip = s.owner === 'player' ? 1 + boon(w, s.sector, 'yards') : 1;
+  const oil = 1 + (knows(s, 'tinkerer') ? WELL_OILED : OILED);
   for (const m of s.modules) {
     const def = MODULES[m.id];
     if (!def.cycle) continue;
@@ -69,17 +72,19 @@ function produce(w: World, s: Station, signals: Signal[]): void {
       continue;
     }
     const { input, output, extra } = RECIPE[m.id];
+    const speed = m.speed ?? 1;
     if (m.progress === 0) {
       // Inputs are taken when a cycle starts, so a started cycle always finishes.
       const order = isSlip(m.id) ? nextFor(s, m) : undefined;
-      const need = order ? list(goodsFor(order.kind, order.fit)) : input;
+      const thrift = m.thrift ?? 1;
+      const need = order ? list(goodsFor(order.kind, order.fit)) : thrift === 1 ? input : input.map(([k, n]) => [k, n * thrift] as [WareId, number]);
       const ready = need.every(([k, n]) => s.stock[k] >= n);
       const willing = !output.some(([k]) => s.stock[k] >= s.cap[k]) && mayStart(w, s, m);
       m.running = ready && willing;
       if (!m.running) {
         // It would be working if somebody had brought the goods. That is demand too.
         if (willing) for (const [k, n] of need) if (s.stock[k] < n) {
-          const missed = (n * rate) / def.cycle;
+          const missed = (n * rate * speed) / def.cycle;
           w.flows.short[k] += missed;
           tallyOf(w, s.sector).short[k] += missed;
         }
@@ -93,7 +98,8 @@ function produce(w: World, s: Station, signals: Signal[]): void {
       }
       // Whatever makes the work go better, if anybody has brought some.
       m.had = 0;
-      for (const [k, n] of extra) {
+      for (const [k, per] of extra) {
+        const n = per * thrift;
         if (s.stock[k] >= n) {
           s.stock[k] -= n;
           spend(w, s.sector, k === 'machinery' ? 'industry' : def.use, k, n);
@@ -104,7 +110,7 @@ function produce(w: World, s: Station, signals: Signal[]): void {
         }
       }
     }
-    m.progress += (rate * (had(m, 'machinery') ? OILED : 1) * (isSlip(m.id) ? slip : 1)) / (m.building ? secondsFor(m.building) : def.cycle);
+    m.progress += (rate * speed * (had(m, 'machinery') ? oil : 1) * (isSlip(m.id) ? slip : 1)) / (m.building ? secondsFor(m.building) : def.cycle);
     if (m.progress < 1 - 1e-9) continue;
     m.progress = 0;
     for (const [k, n] of output) {
@@ -112,16 +118,28 @@ function produce(w: World, s: Station, signals: Signal[]): void {
       s.stock[k] += made;
       w.flows.made[k] += made;
       tallyOf(w, s.sector).made[k] += made;
+      learn(s, k, made);
+    }
+    if (m.spec === 'sift') for (const [k, n] of list(SIDE[m.id]!)) {
+      const found = Math.min(n, Math.max(0, s.cap[k] - s.stock[k]));
+      s.stock[k] += found;
+      w.flows.made[k] += found;
+      tallyOf(w, s.sector).made[k] += found;
     }
     if (m.id === 'habitat') {
-      const tax = TUNING.habitatTax * (1 + (had(m, 'luxuries') ? COMFORT.luxuries : 0) + (had(m, 'medicine') ? COMFORT.medicine : 0));
+      const tax = TUNING.habitatTax * (1 + (had(m, 'luxuries') ? COMFORT.luxuries : 0) + (had(m, 'medicine') ? COMFORT.medicine : 0)) * (m.spec === 'arcade' ? 1.6 : 1) * (knows(s, 'landlord') ? 1.25 : 1);
       if (s.owner === 'player') {
+        if (s.manager) s.manager.xp += tax / 1000;
         w.credits += tax;
         w.stats.revenue += tax;
         w.till.taxes += tax;
       } else if (isPower(s.owner)) w.powers[s.owner].treasury += tax;
       else if (s.owner === 'rival') w.rival.credits += tax * 0.5;
-    } else if (m.id === 'observatory' && s.owner === 'player') w.insight += had(m, 'lenses') ? 1.5 : 1;
+    } else if (m.id === 'observatory' && s.owner === 'player') {
+      w.insight += (had(m, 'lenses') ? 1.5 : 1) * (m.spec === 'long' ? 1.6 : 1) * (knows(s, 'curious') ? 1.25 : 1);
+      if (s.manager) s.manager.xp += 0.4;
+      if (m.spec === 'salon') for (const p of POWERS) if (!w.powers[p].feud) shiftStanding(w, p, 0.08);
+    }
     else if (m.id === 'shipyard' || isSlip(m.id)) shipwright(w, s, m, signals);
   }
 }
@@ -160,6 +178,23 @@ function finishProject(w: World, s: Station, signals: Signal[]): void {
     }
     return;
   }
+  if (project.kind === 'expand') {
+    s.size = (s.size ?? 0) + 1;
+    refresh(w, s);
+    signals.push({ type: 'built', station: s.id });
+    report(w, signals, 'build', `${s.name} is a ${SIZES[s.size]!.name.toLowerCase()} now. It has room for more modules and more ships.`, s.sector);
+    return;
+  }
+  if (project.kind === 'upgrade') {
+    const m = s.modules[project.at!];
+    if (!m) return;
+    m.mark = (m.mark ?? 0) + 1;
+    if (project.spec) m.spec = project.spec;
+    refresh(w, s);
+    signals.push({ type: 'built', station: s.id });
+    report(w, signals, 'build', `${s.name} has improved its ${MODULES[m.id].name.toLowerCase()}.`, s.sector);
+    return;
+  }
   s.modules.push({ id: project.module!, progress: 0, running: false });
   // A new yard is open to anyone until its owner says otherwise.
   if (project.module === 'civilyard') s.open = true;
@@ -189,10 +224,12 @@ function payNavy(w: World, signals: Signal[]): void {
   }
 }
 
+const open = (w: World) => w.stations.filter((s) => s.owner === 'player' && !isSite(s) && s.modules.length > 0);
 /** Offices, clerks and people who manage the people who manage them. Every station makes all of them dearer. */
-export const overheadOf = (w: World) => TUNING.overhead * w.stations.filter((s) => s.owner === 'player' && !isSite(s) && s.modules.length > 0).length ** 2;
+export const overheadOf = (w: World) => Math.round(TUNING.overhead * open(w).reduce((n, s) => n + (knows(s, 'solo') ? 0.5 : 1), 0) ** 2);
+export const wagesOf = (w: World) => open(w).reduce((n, s) => n + (s.manager ? WAGE * (1 + s.manager.level) : 0), 0);
 function overhead(w: World): void {
-  const due = Math.min(w.credits, overheadOf(w));
+  const due = Math.min(w.credits, overheadOf(w) + wagesOf(w));
   w.credits -= due;
   w.stats.goodsCost += due;
   w.till.offices += due;
@@ -203,7 +240,7 @@ export function marketShare(w: World): number {
   let [ours, all] = [0, 0];
   for (const s of w.stations) for (const m of s.modules) {
     if (!m.running) continue;
-    const value = RECIPE[m.id].output.reduce((n, [k, q]) => n + q * WARES[k].base, 0) / (MODULES[m.id].cycle || 1);
+    const value = (RECIPE[m.id].output.reduce((n, [k, q]) => n + q * WARES[k].base, 0) * (m.rich ?? 1) * (m.speed ?? 1)) / (MODULES[m.id].cycle || 1);
     all += value;
     if (s.owner === 'player') ours += value;
   }
@@ -257,6 +294,7 @@ export function step(w: World, signals: Signal[]): void {
     stepRulers(w, signals);
     overhead(w);
     stepColonies(w, signals);
+    stepCrew(w, signals);
     payNavy(w, signals);
     victories(w, signals);
     chronicle(w);

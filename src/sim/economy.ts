@@ -1,9 +1,10 @@
-import { CIVIL, FITS, MODULES, POWERS, TUNING, WARES, WARE_IDS, WARSHIP_COST, carries } from './data';
+import { knows, reachOf } from './crew';
+import { CIVIL, FITS, MARK_SPEED, MODULES, POWERS, SIDE, TUNING, WARES, WARE_IDS, WARSHIP_COST, carries } from './data';
 import { chartOf, legsFrom, legTime, sectorIds, travelTime, type Chart, type Place } from './nav';
 import { embargoed } from './rulers';
-import { goodwill, has, holdOf, saleBonus, speedOf } from './tech';
+import { goodwill, has, holdOf, salesOf, speedOf } from './tech';
 import { goodsFor } from './yards';
-import type { FactionId, Flows, PowerId, Relation, Ship, Station, Stock, WareId, World } from './types';
+import type { FactionId, Flows, PowerId, Relation, Ship, Station, StationModule, Stock, WareId, World } from './types';
 
 export const emptyStock = (): Stock => ({
   ore: 0, ice: 0, silicon: 0, gas: 0, crystal: 0, alloy: 0, fuel: 0, food: 0, polymers: 0, circuits: 0, lenses: 0,
@@ -69,13 +70,28 @@ export const openChart = (w: World): Chart => chartOf(w.galaxy, w.lit);
 const STORE_MINUTES = 7;
 const entries = (s: Partial<Stock>) => Object.entries(s) as [WareId, number][];
 
+/** What the manager adds to a module's yield. */
+function craft(s: Station, m: StationModule): number {
+  const { needs, output } = MODULES[m.id];
+  if (needs) return knows(s, 'digger') ? 1.2 : 1;
+  const [made] = entries(output);
+  return made && knows(s, WARES[made[0]].tier === 3 ? 'maker' : 'refiner') ? 1.15 : 1;
+}
+/** Only what differs from the recipe is written down. */
+function set(m: StationModule, key: 'rich' | 'speed' | 'thrift', n: number): void {
+  if (n === 1) delete m[key];
+  else m[key] = n;
+}
+
 /** Works out again what a station yields and has room for. Call it whenever its modules, its owner or what the owner knows changes. */
 export function refresh(w: World, s: Station): void {
   for (const m of s.modules) {
     const { needs } = MODULES[m.id];
-    const rich = (needs ? (w.galaxy.sectors[s.sector]!.fields[needs] ?? 0.5) * (s.owner === 'player' && has(w, 'drills') ? 1.4 : 1) : 1) * (m.id === 'farm' && w.quirks.includes('winter') ? 0.85 : 1);
-    if (rich === 1) delete m.rich;
-    else m.rich = rich;
+    const rich = (needs ? (w.galaxy.sectors[s.sector]!.fields[needs] ?? 0.5) * (s.owner === 'player' && has(w, 'drills') ? 1.4 : 1) : 1) * (m.id === 'farm' && w.quirks.includes('winter') ? 0.85 : 1)
+      * (m.spec === 'deep' ? 1.35 : 1) * craft(s, m);
+    set(m, 'rich', rich);
+    set(m, 'speed', MARK_SPEED[m.mark ?? 0]! * (m.spec === 'quick' ? 1.35 : 1) * (knows(s, 'brisk') ? 1.12 : 1));
+    set(m, 'thrift', (m.spec === 'thrifty' ? 0.7 : 1) * (knows(s, 'sparing') ? 0.88 : 1));
   }
   flowCache.delete(s);
   refreshCapacity(s);
@@ -87,7 +103,7 @@ function refreshCapacity(s: Station): void {
   let depot = 1;
   for (const m of s.modules) {
     const def = MODULES[m.id];
-    if (m.id === 'depot') depot = 3;
+    if (m.id === 'depot') depot = 3 + (m.mark ?? 0) + (m.spec === 'vault' ? 3 : 0);
     if (m.id === 'drydock') for (const [w, n] of entries(WARSHIP_COST.destroyer.goods)) cap[w] += n * 3;
     if (m.id === 'civilyard') {
       for (const [w, n] of entries(CIVIL.bulker.goods)) cap[w] += n * 2;
@@ -95,13 +111,14 @@ function refreshCapacity(s: Station): void {
     }
     // Spares and comforts go in a cupboard, not in a warehouse.
     for (const [w, n] of entries(def.extra ?? {})) cap[w] += Math.max(w === 'machinery' ? 12 : 20, (n * 1200) / def.cycle);
-    for (const flow of [def.input, def.output]) {
+    const speed = m.speed ?? 1;
+    for (const flow of [def.input, def.output, ...(m.spec === 'sift' ? [SIDE[m.id]!] : [])]) {
       for (const [w, amount] of entries(flow)) {
-        cap[w] += Math.max(WARES[w].tier === 3 ? 40 : w === 'circuits' ? 40 : 60, (amount * 60 * STORE_MINUTES) / def.cycle);
+        cap[w] += Math.max(WARES[w].tier === 3 ? 40 : w === 'circuits' ? 40 : 60, (amount * speed * 60 * STORE_MINUTES) / def.cycle);
       }
     }
   }
-  for (const w of WARE_IDS) cap[w] = Math.round(cap[w] * depot);
+  for (const w of WARE_IDS) cap[w] = Math.round(cap[w] * depot * (knows(s, 'stores') ? 1.5 : 1));
   s.cap = cap;
 }
 
@@ -118,8 +135,10 @@ function flowsOf(s: Station) {
     for (const m of s.modules) {
       const def = MODULES[m.id];
       if (!def.cycle) continue;
-      for (const [k, n] of entries(def.output)) flow[k] += (n * (m.rich ?? 1) * 60) / def.cycle;
-      for (const [k, n] of [...entries(def.input), ...entries(def.extra ?? {})]) uses[k] += (n * 60) / def.cycle;
+      const turns = ((m.speed ?? 1) * 60) / def.cycle;
+      for (const [k, n] of entries(def.output)) flow[k] += n * (m.rich ?? 1) * turns;
+      if (m.spec === 'sift') for (const [k, n] of entries(SIDE[m.id]!)) flow[k] += n * turns;
+      for (const [k, n] of [...entries(def.input), ...entries(def.extra ?? {})]) uses[k] += n * (m.thrift ?? 1) * turns;
       if (m.id === 'civilyard' && s.owner !== 'player') for (const [k, n] of STANDING) uses[k] += n;
     }
     for (const k of WARE_IDS) {
@@ -161,7 +180,7 @@ export const fillOf = (s: Station, w: WareId) => fill(s, w, 0);
 
 /** Average price per unit the station asks for `qty`. Full shelves are cheap. */
 export function askPrice(s: Station, w: WareId, qty: number): number {
-  return WARES[w].base * (1.15 - 0.6 * fill(s, w, -s.outgoing[w] - qty / 2));
+  return WARES[w].base * (1.15 - 0.6 * fill(s, w, -s.outgoing[w] - qty / 2)) * (knows(s, 'host') ? 1.08 : 1);
 }
 
 /** Average price per unit the station pays for `qty`. Empty shelves pay well. */
@@ -178,6 +197,8 @@ export const purse = (w: World, f: FactionId) =>
 
 /** How many times over a pilot told to put contracts first counts one. */
 const KEEN = 12;
+/** And how many times over a manager counts what they were told to put first. */
+const FIRST = 6;
 const BY_VALUE = [...WARE_IDS].sort((a, b) => WARES[b].base / WARES[b].volume - WARES[a].base / WARES[a].volume);
 
 export interface Deal {
@@ -205,12 +226,15 @@ export function findDeals(w: World, ship: Ship, limit: number): Deal[] {
   const mine = ship.owner === 'player';
   const power = isPower(ship.owner);
   const chart = chartFor(w, ship.owner);
-  const order = ship.pilot?.order ?? 'free';
+  // A ship with a post does what its manager says, and one end of every trip is home.
+  const home = mine && ship.post !== undefined ? w.stations.find((s) => s.id === ship.post) : undefined;
+  const policy = home?.policy ?? 'even';
+  const order = home ? 'free' : (ship.pilot?.order ?? 'free');
   const client = order.startsWith('sell:') ? order.slice(5) : null;
   // Free traders live on the long roads: some goods are made in one corner and wanted in the opposite one.
-  const range = mine ? maxHops(w, ship) : ship.owner === 'free' ? 5 : 3;
+  const range = home ? reachOf(home) + (has(w, 'ledgers') ? 1 : 0) : mine ? maxHops(w, ship) : ship.owner === 'free' ? 5 : 3;
   const speed = speedOf(w, ship);
-  const bonus = mine ? saleBonus(w) : 1;
+  const bonus = mine ? salesOf(w, ship) : 1;
   const deals: Deal[] = [];
   /** The score to beat when only the best deal is wanted. */
   let best = -Infinity;
@@ -227,19 +251,20 @@ export function findDeals(w: World, ship: Ship, limit: number): Deal[] {
     const approach = travelTime(g, ship, s, speed, chart) + TUNING.dockSeconds;
     if (approach === Infinity) continue;
     const { buys, sells } = flowsOf(s);
-    if (!ship.cargo) for (const k of sells) if (available(s, k) >= 1) (sellers[k] ??= []).push({ s, approach });
+    if (!ship.cargo) for (const k of sells) if (available(s, k) >= 1 && (!home || s === home || room(home, k) > 0)) (sellers[k] ??= []).push({ s, approach });
     // A building site or a drydock also wants things it does not use up itself.
     for (const k of s.project || s.queue.length ? WARE_IDS : buys) {
       const space = room(s, k);
       if (space <= 0) continue;
       const hold = holds[k];
       if (!hold) continue;
+      if (home && !ship.cargo && s !== home && available(home, k) < 1) continue;
       // Pilots wait for a load worth flying. A captain picking by hand may take scraps.
       const urgent = mine && (projectGap(s, k) > 0 || s.queue.length > 0);
-      const least = ship.cargo || urgent ? 1 : ship.pilot ? hold * 0.45 : mine ? Math.min(5, hold) : hold * 0.25;
+      const least = ship.cargo || urgent ? 1 : home ? Math.min(hold * 0.45, Math.max(1, s.cap[k] * 0.3)) : ship.pilot ? hold * 0.45 : mine ? Math.min(5, hold) : hold * 0.25;
       if (space < least) continue;
       const contract = signed.find((c) => c.ware === k && c.station === s.id);
-      const top = power ? Infinity : (bidPrice(s, k, 0) * bonus + (order === 'supply' ? WARES[k].base * 0.6 : 0) + (contract ? contract.reward / contract.need : 0)) * (contract && order === 'contracts' ? KEEN : 1);
+      const top = power ? Infinity : (bidPrice(s, k, 0) * bonus + (order === 'supply' ? WARES[k].base * 0.6 : home ? WARES[k].base * 0.3 : 0) + (contract ? contract.reward / contract.need : 0)) * (contract && order === 'contracts' ? KEEN : policy !== 'even' ? FIRST : 1);
       (takers[k] ??= []).push({ s, space, least, top });
     }
   }
@@ -281,6 +306,7 @@ export function findDeals(w: World, ship: Ship, limit: number): Deal[] {
         if (mine && order !== 'free' && order !== 'contracts' && !ship.cargo) {
           if (order === 'supply' ? !(ownTo || ownFrom) : to.owner !== client) continue;
         }
+        if (home && !ship.cargo && from !== home && to !== home) continue;
         if (from && stock < least) continue;
         const leg = legs.get(to.sector);
         if (!leg || (!ship.cargo && leg.route.length > range)) continue;
@@ -307,7 +333,11 @@ export function findDeals(w: World, ship: Ship, limit: number): Deal[] {
           // Moving our own goods is judged at market prices, not at zero.
           let worth = (bid - ask) * qty + share;
           if (contract && order === 'contracts') worth *= KEEN;
-          if (order === 'supply') worth += base * qty * 0.6;
+          if (home) {
+            worth += base * qty * 0.3;
+            if (policy === (to === home ? 'stock' : ownTo ? 'family' : 'sell')) worth *= FIRST;
+          }
+          else if (order === 'supply') worth += base * qty * 0.6;
           else if (ownTo) worth *= 0.8;
           // The last crate of an order is worth the trip, or a site waits for ever at 999 of 1,000.
           if (qty < hold / 2 && ((ownTo && least === 1 && !ship.cargo) || (contract && qty >= contract.need - contract.got))) worth *= hold / 2 / qty;

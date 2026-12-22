@@ -3,17 +3,18 @@
  * Usage: npm run balance -- [seed] [hours] [style] [origin] [verbose]
  * Styles: trader (Exchange), builder (Crown, few stations), diplomat (Concord), warlord (Dominion), slayer (Dawn), privateer, idle.
  */
-import { FACTIONS, MODULES, POWERS, TUNING, WARES, WARE_IDS, isWarship } from '../src/sim/data';
+import { FACTIONS, MODULES, MOST_MARKS, specsFor, POWERS, TUNING, WARES, WARE_IDS, isWarship } from '../src/sim/data';
 import { buys, findDeals, hostileTo, sells, isPower, relationOf, trustedBy } from '../src/sim/economy';
 import { RANKS, rankAt, roomAt } from '../src/sim/colonies';
 import * as cmd from '../src/sim/commands';
+import { berthsOf, offerFor, workersOf } from '../src/sim/crew';
 import { scarcest } from '../src/sim/rival';
 import { orderPrice, pending, yardsFor } from '../src/sim/yards';
 import { TREATIES, treaty } from '../src/sim/rulers';
-import { incomeRate, marketShare, overheadOf, step } from '../src/sim/step';
+import { incomeRate, marketShare, overheadOf, step, wagesOf } from '../src/sim/step';
 import { STORIES } from '../src/sim/stories';
-import { BRANCHES, TECH_IDS } from '../src/sim/tech';
-import type { FactionId, ModuleId, OriginId, Signal, Stock, TreatyId } from '../src/sim/types';
+import { BRANCHES, TECH_IDS, slotsOf } from '../src/sim/tech';
+import type { FactionId, ModuleId, OriginId, Signal, Station, Stock, TreatyId } from '../src/sim/types';
 import { heldBy, strength, warshipsOf } from '../src/sim/war';
 import { createWorld } from '../src/sim/world';
 
@@ -38,6 +39,33 @@ const WISH: ModuleId[] = ['smelter', 'refinery', 'farm', 'observatory', 'fab', '
 const ORDER = armed
   ? ['holds', 'lean', 'plating', 'gunnery', 'destroyers', 'logistics', 'drives', 'prefab', 'annex']
   : style === 'diplomat' ? ['envoys', 'holds', 'drives', 'gatecraft', 'brokers', 'lean', 'quiet'] : ['holds', 'lean', 'envoys', 'gatecraft', 'drives', 'quiet', 'crown', 'prefab', 'brokers', 'annex', 'drills', 'ledgers'];
+
+/** Tall styles put their money into the stations they have. NO_CREW plays without any of this, to compare. */
+function crew(stations: Station[]): void {
+  if (process.env.NO_CREW) return;
+  const tall = style === 'builder' || style === 'diplomat' ? 1 : 0;
+  for (const s of stations) {
+    if (!s.modules.length) continue;
+    const m = s.manager;
+    if (!m) {
+      const best = [...w.hands].sort((a, b) => b.level - a.level)[0];
+      if (best && w.credits > cmd.managerFee(w, best) * 2 && cmd.hireManager(w, s.id, best.name) === null) mark(`manager ${stations.filter((x) => x.manager).length}`);
+      continue;
+    }
+    const offer = offerFor(m);
+    if (offer) { cmd.choosePerk(w, s.id, offer[w.tick % 2]!); mark(`manager at level ${m.level}`); }
+    if (workersOf(w, s).length < Math.min(berthsOf(s), 2 + tall)) {
+      const free = cmd.playerShips(w).filter((k) => k.pilot && k.post === undefined);
+      if (free.length > 2) cmd.postShip(w, free[free.length - 1]!.id, s.id);
+    }
+    if (s.project || w.credits < 40000 / (1 + tall)) continue;
+    if (!cmd.mayExpand(s) && w.credits > cmd.expandCost(w, s) * 1.5) { if (cmd.expand(w, s.id) === null) mark(`expanded to size ${(s.size ?? 0) + 1}`); }
+    else {
+      const at = s.modules.findIndex((x) => (x.mark ?? 0) < MOST_MARKS);
+      if (at >= 0 && w.credits > cmd.upgradeTerms(w, s, s.modules[at]!).credits * 2 && cmd.upgradeModule(w, s.id, at, specsFor(s.modules[at]!.id)[w.tick % 2]) === null) mark(`improved to mark ${(s.modules[at]!.mark ?? 0) + 1}`);
+    }
+  }
+}
 
 let lastScout = -1;
 function bot(): void {
@@ -100,7 +128,7 @@ function bot(): void {
   // Tall or wide: what an extra station adds has to beat what it costs to run.
   const most = style === 'trader' ? 60 : style === 'builder' ? 12 : 24;
   if (sites < (style === 'trader' && w.credits > 200000 ? 6 : 2)) {
-    const grow = stations.find((s) => !s.project && s.modules.length && s.modules.length < 4);
+    const grow = stations.find((s) => !s.project && s.modules.length && s.modules.length < slotsOf(w, s));
     if (armed && stations.length >= 2 && !stations.some((s) => s.modules.some((m) => m.id === 'drydock') || s.project?.module === 'drydock')) {
       const at = stations.find((s) => !s.project && s.modules.length && s.modules.length < 4);
       if (at && cmd.addModule(w, at.id, 'drydock') === null) mark('drydock placed');
@@ -132,6 +160,7 @@ function bot(): void {
     if (!c.governor && w.court[0]) cmd.appoint(w, id, w.court[0].name);
     for (let r = 1; r <= rankAt(w, id); r++) mark(`${RANKS[r]!.name} ${w.galaxy.sectors[id]!.name}`);
   }
+  crew(stations);
   const builds = sites > 0;
   ships.forEach((s, i) => cmd.setOrder(w, s.id, builds && i % 2 === 0 ? 'supply' : 'free'));
 
@@ -223,7 +252,7 @@ for (let t = 0; t < hours * 3600; t++) {
 const ms = performance.now() - started;
 console.log(`\n=== seed ${seed}, ${hours}h, ${style}: ${ms.toFixed(0)} ms (${((ms * 1000) / w.tick).toFixed(0)} us/tick)`);
 console.log(marks.join('\n'));
-console.log(shots + `end: ${Math.round(w.credits)} cr, ${w.stats.trips} trips, ${w.stats.contracts} contracts, ${cmd.playerShips(w).length} ships, ${cmd.playerStations(w).length} stations, standing ${POWERS.map((p) => Math.round(w.powers[p].standing)).join('/')}, captures ${fights}, prizes ${w.stats.prizes}, share ${Math.round(marketShare(w) * 100)}%, overhead ${overheadOf(w)}, quirks ${w.quirks}`);
+console.log(shots + `end: ${Math.round(w.credits)} cr, ${w.stats.trips} trips, ${w.stats.contracts} contracts, ${cmd.playerShips(w).length} ships, ${cmd.playerStations(w).length} stations, standing ${POWERS.map((p) => Math.round(w.powers[p].standing)).join('/')}, captures ${fights}, prizes ${w.stats.prizes}, share ${Math.round(marketShare(w) * 100)}%, overhead ${overheadOf(w)}, wages ${wagesOf(w)}, workers ${w.ships.filter((s) => s.post !== undefined).length}, manager levels ${cmd.playerStations(w).map((s) => s.manager?.level ?? '-').join('')}, sizes ${cmd.playerStations(w).map((s) => s.size ?? 0).join('')}, marks ${cmd.playerStations(w).reduce((n, s) => n + s.modules.reduce((k, m) => k + (m.mark ?? 0), 0), 0)}, quirks ${w.quirks}`);
 console.log(goods);
 if (verbose) console.log(`per minute: ${WARE_IDS.map((x) => `${x} +${(use.made![x] / hours / 60).toFixed(0)} (ppl ${(use.people![x] / hours / 60).toFixed(0)} ind ${(use.industry![x] / hours / 60).toFixed(0)} war ${(use.war![x] / hours / 60).toFixed(1)} bld ${(use.building![x] / hours / 60).toFixed(0)})`).join('; ')}`);
 for (const s of w.stations) if (s.owner === 'player' && s.project) console.log(`building ${s.name} in ${s.sector}: ${WARE_IDS.filter((k) => s.project!.need[k]).map((k) => `${k} ${Math.round(s.project!.got[k] ?? 0)}/${s.project!.need[k]} (+${s.incoming[k]})`).join(', ')}`);

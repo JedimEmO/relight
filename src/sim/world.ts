@@ -83,7 +83,7 @@ export function createWorld(seed: number, origin: OriginId | null = 'captain', q
     version: SAVE_VERSION, seed, rng: seed | 0, tick: 0, nextId: 1, galaxy, lit: [],
     credits: TUNING.startCredits, insight: 0, tech: [], refined: {}, sectors, stations: [], ships: [], powers, relations,
     hive: { fleet: fleet(0, 5), wakeAt: (quirks.includes('early') ? 1.75 : 3.5) * 3600, awake: false, grown: 0, pact: false },
-    colonies: {}, works: {}, court: [], rival: { credits: quirks.includes('crowded') ? 12000 : 1500, bought: false },
+    colonies: {}, works: {}, court: [], hands: [], rival: { credits: quirks.includes('crowded') ? 12000 : 1500, bought: false },
     navy: { supply: 1, wings: [] }, blockades: [], quirks, origin, treaties: [],
     pirates: { loot: 0, prowl: null, terms: 'none', returnAt: quirks.includes('pirates') ? 1200 : 3000, siege: 0 },
     contracts: [], story: null, told: [], crown: 0, peaceSince: null, victory: [], events: [],

@@ -1,5 +1,6 @@
 import { GOVERNOR_FEE, RANKS, WORKS, REFOCUS, colonyAt, rankAt } from './colonies';
-import { FACTIONS, MODULES, PILOT_NAMES, SHIP_NAMES, STATION_NAMES, TUNING, WARSHIP_COST, isWarship } from './data';
+import { berthsOf, evict, knows, offerFor, workersOf } from './crew';
+import { FACTIONS, MODULES, MOST_MARKS, PILOT_NAMES, SHIP_NAMES, SIZES, STATION_NAMES, TUNING, WARSHIP_COST, isWarship, specsFor } from './data';
 import { findDeals, hostileTo, isPower, isSite, openChart, overrun, refresh, relationOf, shiftStanding, trustedBy } from './economy';
 import { report } from './events';
 import { defOf, gateAt, linksAt, nameOf, neighbours } from './nav';
@@ -9,8 +10,8 @@ import { buyoutPrice } from './rival';
 import { FAVOURS, TEMPERS, TREATIES, draft, plea, treaty } from './rulers';
 import { dropJob, flyTo, startDeal, stationById } from './ships';
 import { STORIES } from './stories';
-import { branchDone, refineCost, refinedTo, buildDiscount, has, maxModules, techDef, type TechId, type Branch } from './tech';
-import type { FocusId, ModuleId, PilotOrder, PowerId, SectorId, Signal, Station, Stock, TreatyId, WareId, WarshipKind, WingOrder, World } from './types';
+import { branchDone, refineCost, refinedTo, buildDiscount, has, slotsOf, techDef, type TechId, type Branch } from './tech';
+import type { FocusId, Manager, ModuleId, PerkId, PilotOrder, PolicyId, PowerId, SectorId, Signal, SpecId, Station, StationModule, Stock, TreatyId, WareId, WarshipKind, WingOrder, World } from './types';
 import { handOver, heldBy } from './war';
 import { freeSlot, makeStation } from './world';
 
@@ -136,12 +137,115 @@ export function addModule(w: World, stationId: number, id: ModuleId): Refusal {
   const s = stationById(w, stationId);
   if (!s || s.owner !== 'player') return 'Not your station.';
   if (s.project) return 'Finish the current build first.';
-  if (s.modules.length >= maxModules(w)) return 'This station is full.';
-  const cost = placeCost(w, s.sector, moduleCost(w, id));
+  if (s.modules.length >= slotsOf(w, s)) return 'This station is full.';
+  const cost = workCost(w, s, moduleCost(w, id));
   const no = moduleFits(w, s.sector, id) ?? short(w, cost);
   if (no) return no;
   w.credits -= cost;
   s.project = { kind: 'module', module: id, need: siteGoods(id), got: {} };
+  return null;
+}
+
+/** What work on a station costs, after ports and whoever the manager knows. */
+export const workCost = (w: World, s: Station, cost: number) => round50(placeCost(w, s.sector, cost) * (knows(s, 'builder') ? 0.8 : 1));
+
+/** What improving a module takes. The second time is the bigger job. */
+export function upgradeTerms(w: World, s: Station, m: StationModule): { credits: number; goods: Partial<Stock> } {
+  const second = (m.mark ?? 0) > 0;
+  return {
+    credits: workCost(w, s, moduleCost(w, m.id) * (second ? 1.5 : 0.7)),
+    goods: second ? { alloy: 60, machinery: 8, circuits: 20, polymers: 15 } : { alloy: 30, machinery: 3, circuits: 8 },
+  };
+}
+export function upgradeModule(w: World, stationId: number, at: number, spec?: SpecId): Refusal {
+  const s = stationById(w, stationId);
+  const m = s?.modules[at];
+  if (!s || !m || s.owner !== 'player') return 'Not your station.';
+  if (s.project) return 'Finish the current build first.';
+  const mark = m.mark ?? 0;
+  if (mark >= MOST_MARKS) return 'As good as it gets.';
+  // The last improvement decides what the module is for, and there is no way back.
+  if (mark === MOST_MARKS - 1 && !(spec && specsFor(m.id).includes(spec))) return 'Choose what it should be good at.';
+  const { credits, goods } = upgradeTerms(w, s, m);
+  const no = short(w, credits);
+  if (no) return no;
+  w.credits -= credits;
+  s.project = { kind: 'upgrade', module: m.id, at, ...(mark === MOST_MARKS - 1 ? { spec } : {}), need: goods, got: {} };
+  return null;
+}
+
+/** Why a station cannot grow yet, apart from money. */
+export function mayExpand(s: Station): Refusal {
+  const next = SIZES[(s.size ?? 0) + 1];
+  if (!next) return 'As big as they get.';
+  if ((s.manager?.level ?? -1) < next.level) return `Needs a manager of level ${next.level}.`;
+  return s.project ? 'Finish the current build first.' : null;
+}
+export const expandCost = (w: World, s: Station) => workCost(w, s, (SIZES[(s.size ?? 0) + 1]?.credits ?? 0) * buildDiscount(w));
+export function expand(w: World, stationId: number): Refusal {
+  const s = stationById(w, stationId);
+  if (!s || s.owner !== 'player' || !s.modules.length) return 'Not your station.';
+  const cost = expandCost(w, s);
+  const no = mayExpand(s) ?? short(w, cost);
+  if (no) return no;
+  w.credits -= cost;
+  s.project = { kind: 'expand', need: { ...SIZES[(s.size ?? 0) + 1]!.goods }, got: {} };
+  return null;
+}
+
+/* ---------- managers and workers ---------- */
+
+const managed = (w: World) => playerStations(w).filter((s) => s.manager).length;
+/** People with a record ask for more. */
+export const managerFee = (w: World, m: Manager) => round50(nth(2500, managed(w) + 1) + m.level * 2000);
+export function hireManager(w: World, stationId: number, name: string): Refusal {
+  const s = stationById(w, stationId);
+  const m = w.hands.find((k) => k.name === name);
+  if (!s || s.owner !== 'player' || !s.modules.length) return 'Not your station.';
+  if (!m) return 'Somebody else hired them.';
+  if (s.manager) return `${s.manager.name} runs this station.`;
+  const cost = managerFee(w, m);
+  const no = short(w, cost);
+  if (no) return no;
+  w.credits -= cost;
+  w.hands.splice(w.hands.indexOf(m), 1);
+  s.manager = m;
+  refresh(w, s);
+  return null;
+}
+/** Lets a manager go. They look for work with everybody else, and remember what they learned. */
+export function dismissManager(w: World, stationId: number): Refusal {
+  const s = stationById(w, stationId);
+  if (!s?.manager || s.owner !== 'player') return 'Nobody runs this station.';
+  evict(w, s);
+  refresh(w, s);
+  return null;
+}
+export function choosePerk(w: World, stationId: number, perk: PerkId): Refusal {
+  const s = stationById(w, stationId);
+  if (!s?.manager || !offerFor(s.manager)?.includes(perk)) return 'Not on offer.';
+  s.manager.perks.push(perk);
+  refresh(w, s);
+  return null;
+}
+export function setPolicy(w: World, stationId: number, policy: PolicyId): void {
+  const s = stationById(w, stationId);
+  if (s?.owner === 'player') s.policy = policy;
+}
+/** Gives a ship a post at a station, or takes it away again. It finishes the job it is on. */
+export function postShip(w: World, shipId: number, stationId: number | null): Refusal {
+  const ship = shipById(w, shipId);
+  if (!ship || ship.owner !== 'player' || isWarship(ship.kind)) return 'This ship cannot do that.';
+  if (stationId === null) {
+    delete ship.post;
+    return null;
+  }
+  const s = stationById(w, stationId);
+  if (!s || s.owner !== 'player') return 'Not your station.';
+  if (!s.manager) return 'Nobody there to give it work. Hire a manager first.';
+  if (!ship.pilot) return 'Hire a pilot first.';
+  if (ship.post !== s.id && workersOf(w, s).length >= berthsOf(s)) return 'No berth left at this station.';
+  ship.post = s.id;
   return null;
 }
 

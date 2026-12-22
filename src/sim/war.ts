@@ -1,6 +1,7 @@
 import { mark } from './books';
 import { FACTIONS, POWERS, SHIP_STATS, TEMPER, TUNING, had, hullOf, isWarship } from './data';
 import { boon, flee } from './colonies';
+import { evict, knows } from './crew';
 import { gateTerms } from './commands';
 import { hostile, isPower, isSite, openChart, overrun, refresh, relationOf, shiftStanding, warsOf } from './economy';
 import { report } from './events';
@@ -229,9 +230,10 @@ function fight(w: World, ship: Ship, m: Muster, prey: Map<SectorId, Ship[]>, sig
   return true;
 }
 
-const armedBastion = (s: Station) => s.modules.some((m) => m.id === 'bastion' && m.running);
-
-const shieldedBastion = (s: Station) => s.modules.some((m) => m.id === 'bastion' && m.running && had(m, 'emitters'));
+/** The best bastion a station has with arms in it, as firepower. */
+const bastion = (s: Station) => s.modules.reduce((n, m) => (m.id === 'bastion' && m.running ? Math.max(n, (had(m, 'emitters') ? 18 : 12) * (1 + 0.25 * (m.mark ?? 0)) * (m.spec === 'guns' ? 1.5 : 1)) : n), 0);
+/** What walls and old soldiers add to how long a system of the player's holds out. */
+const holdfast = (w: World, id: SectorId) => w.stations.reduce((n, s) => (s.sector !== id || s.owner !== 'player' ? n : Math.max(n, (s.modules.some((m) => m.spec === 'walls') ? 0.5 : 0) + (knows(s, 'warden') ? 0.35 : 0))), 0);
 
 function guns(w: World, m: Muster, signals: Signal[]): void {
   for (const [id, ships] of m) {
@@ -242,7 +244,7 @@ function guns(w: World, m: Muster, signals: Signal[]): void {
       for (const s of w.stations) {
         if (s.sector !== id || isSite(s) || s.project?.kind === 'station' || !hostile(w, f, s.owner) || overrun(w, s)) continue;
         // Free ports shoot at the Swarm and at nobody else.
-        fire += (armedBastion(s) ? (shieldedBastion(s) ? 18 : 12) : s.owner === 'swarm' ? 4 : 2.2) * (s.owner === 'player' ? 1 + boon(w, id, 'stronghold') : 1);
+        fire += (bastion(s) || (s.owner === 'swarm' ? 4 : 2.2)) * (knows(s, 'warden') ? 1.5 : 1) * (s.owner === 'player' ? 1 + boon(w, id, 'stronghold') : 1);
         by = s.owner;
       }
       if (fire && raiders.length) hurt(w, raiders[Math.floor(random(w) * raiders.length)]!, fire, by, signals);
@@ -289,8 +291,9 @@ export function handOver(w: World, id: SectorId, by: Side, signals: Signal[]): v
     for (const s of w.stations) {
       // Gates and the Crown wait for whoever began them. Everything else goes with the system.
       if (s.sector !== id || isSite(s) || s.owner === 'pirate' || !hostile(w, by, s.owner)) continue;
+      evict(w, s);
       s.owner = by;
-      s.project = s.project?.kind === 'module' ? null : s.project;
+      s.project = s.project?.kind === 'station' ? s.project : null;
       voidOrders(w, s);
       refresh(w, s);
     }
@@ -319,9 +322,9 @@ function borders(w: World, m: Muster, signals: Signal[]): void {
     const sector = w.sectors[id]!;
     const by = claimant(w, id, m);
     if (by && (sector.claimant === null || sector.claimant === by)) {
-      const held = w.stations.some((s) => s.sector === id && armedBastion(s) && s.owner === sector.owner);
+      const held = w.stations.some((s) => s.sector === id && bastion(s) > 0 && s.owner === sector.owner);
       sector.claimant = by;
-      sector.claim += ((held ? 0.3 : 1) / TUNING.captureSeconds) / Math.max(0.5, 1 + boon(w, id, 'stronghold'));
+      sector.claim += ((held ? 0.3 : 1) / TUNING.captureSeconds) / Math.max(0.5, 1 + boon(w, id, 'stronghold') + holdfast(w, id));
       if (sector.claim >= 1) handOver(w, id, by, signals);
     } else if (sector.claim > 0) {
       sector.claim = Math.max(0, sector.claim - 2 / TUNING.captureSeconds);

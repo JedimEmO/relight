@@ -1,4 +1,4 @@
-import type { CivilKind, FactionId, FitId, ModuleId, PowerId, RawId, ShipKind, Stock, Use, Vec, WareId, WarshipKind } from './types';
+import type { CivilKind, FactionId, FitId, ModuleId, PowerId, RawId, ShipKind, SpecId, Stock, Use, Vec, WareId, WarshipKind } from './types';
 
 export const WARES: Record<WareId, { name: string; base: number; volume: number; tier: 1 | 2 | 3; about: string }> = {
   ore: { name: 'Ore', base: 10, volume: 1, tier: 1, about: 'Smelted into alloy.' },
@@ -91,6 +91,45 @@ export const MODULES: Record<ModuleId, ModuleDef> = {
   nest: { name: 'Nest', about: 'It grows.', cycle: 0, input: {}, output: {}, use: 'war', cost: 0, alloy: 0, buildable: false },
 };
 
+/** What each improvement does for a module's speed. */
+export const MARK_SPEED = [1, 1.25, 1.5];
+export const MOST_MARKS = MARK_SPEED.length - 1;
+
+export const SPECS: Record<SpecId, { name: string; about: string }> = {
+  deep: { name: 'Deep shafts', about: 'Digs 35% more.' },
+  sift: { name: 'Sifted spoil', about: 'Turns up something else as well.' },
+  quick: { name: 'Double shift', about: 'Runs 35% faster.' },
+  thrifty: { name: 'Closed loop', about: 'Uses 30% less for the same result.' },
+  terraces: { name: 'Terraces', about: 'Room for 60% more people.' },
+  arcade: { name: 'Arcade', about: 'Pays 60% more tax.' },
+  long: { name: 'Long mirror', about: 'Earns 60% more insight.' },
+  salon: { name: 'Open evenings', about: 'Every power thinks a little better of you with each passing minute.' },
+  showroom: { name: 'Showroom', about: 'Others pay 25% more for the ships you build them.' },
+  plated: { name: 'Armoury', about: 'Every warship leaves with a quarter more hull.' },
+  guns: { name: 'Long guns', about: 'Hits half as hard again.' },
+  walls: { name: 'Thick walls', about: 'The system takes half as long again to fall.' },
+  vault: { name: 'Deep store', about: 'Holds twice as much again.' },
+  berths: { name: 'Crew quarters', about: 'Room for two more workers.' },
+};
+const DUG: ModuleId[] = ['mine', 'harvester', 'quarry', 'skimmer', 'lode'];
+/** What sifting turns up in one cycle. */
+export const SIDE: Partial<Record<ModuleId, Partial<Stock>>> = {
+  mine: { silicon: 1.4 }, harvester: { gas: 1.6 }, quarry: { crystal: 0.4 }, skimmer: { fuel: 0.6 }, lode: { silicon: 1.8 },
+};
+/** The two ways each module can go. */
+export const specsFor = (id: ModuleId): [SpecId, SpecId] =>
+  DUG.includes(id) ? ['deep', 'sift'] : ({
+    habitat: ['terraces', 'arcade'], observatory: ['long', 'salon'], civilyard: ['quick', 'showroom'], drydock: ['quick', 'plated'], bastion: ['guns', 'walls'], depot: ['vault', 'berths'],
+  } as Partial<Record<ModuleId, [SpecId, SpecId]>>)[id] ?? ['quick', 'thrifty'];
+
+/** What a station can grow into. `level` is what its manager has to have reached first. */
+export const SIZES: { name: string; slots: number; level: number; credits: number; goods: Partial<Stock> }[] = [
+  { name: 'Platform', slots: 4, level: 0, credits: 0, goods: {} },
+  { name: 'Wharf', slots: 5, level: 1, credits: 8000, goods: { alloy: 120, machinery: 6 } },
+  { name: 'Hub', slots: 6, level: 2, credits: 25000, goods: { alloy: 250, machinery: 15, circuits: 40 } },
+  { name: 'Citadel', slots: 8, level: 4, credits: 70000, goods: { alloy: 500, machinery: 40, circuits: 100, hulls: 40 } },
+];
+
 export const WARSHIP_COST: Record<WarshipKind, { goods: Partial<Stock>; credits: number }> = {
   frigate: { goods: { hulls: 9, arms: 6, fuel: 12, engines: 2 }, credits: 1500 },
   destroyer: { goods: { hulls: 20, arms: 14, fuel: 20, engines: 5, emitters: 4 }, credits: 4500 },
@@ -156,7 +195,6 @@ export const TUNING = {
   stationAlloy: 30,
   /** nth purchase costs `base * n ^ this`. */
   growth: 0.5,
-  maxModules: 4,
   fleetCap: 9,
   captureSeconds: 80,
   /** Arms a warship uses per minute in service, and how much more in battle. */

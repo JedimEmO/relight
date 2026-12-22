@@ -1,5 +1,6 @@
 import { boon } from './colonies';
-import { SHIP_STATS, TUNING, isWarship } from './data';
+import { bossOf, knows } from './crew';
+import { SHIP_STATS, SIZES, isWarship } from './data';
 import { isPower } from './economy';
 import { treaty } from './rulers';
 import type { Ship, Station, World } from './types';
@@ -14,7 +15,7 @@ export const TECHS = {
   ledgers: { name: 'Shared ledgers', branch: 'Trade', cost: 45, needs: 'brokers', about: 'Pilots search one jump further and learn twice as fast.' },
   lean: { name: 'Lean lines', branch: 'Industry', cost: 10, about: 'Your modules run 20% faster.' },
   prefab: { name: 'Prefab decks', branch: 'Industry', cost: 18, needs: 'lean', about: 'Stations and modules cost a quarter less.' },
-  annex: { name: 'Annexes', branch: 'Industry', cost: 30, needs: 'prefab', about: 'Your stations hold six modules, not four.' },
+  annex: { name: 'Annexes', branch: 'Industry', cost: 30, needs: 'prefab', about: 'Every station holds two modules more.' },
   drills: { name: 'Deep drills', branch: 'Industry', cost: 45, needs: 'annex', about: 'Your mines, harvesters and quarries dig 40% more.' },
   plating: { name: 'Layered plating', branch: 'War', cost: 12, about: 'Your warships take 25% less damage.' },
   gunnery: { name: 'Gunnery tables', branch: 'War', cost: 22, needs: 'plating', about: 'Your warships hit 25% harder.' },
@@ -45,15 +46,17 @@ const refined = (w: World, b: Branch) => refinedTo(w, b) * REFINEMENTS[b].step;
 export const has = (w: World, id: TechId) => w.tech.includes(id);
 
 export const holdOf = (w: World, s: Ship) =>
-  Math.round(SHIP_STATS[s.kind].hold * (s.owner === 'player' && has(w, 'holds') ? 1.25 : 1) * (s.fit === 'racks' ? 1.25 : 1));
+  Math.round(SHIP_STATS[s.kind].hold * (s.owner === 'player' && has(w, 'holds') ? 1.25 : 1) * (s.fit === 'racks' ? 1.25 : 1) * (s.post !== undefined && knows(bossOf(w, s), 'stevedore') ? 1.2 : 1));
 export const speedOf = (w: World, s: Ship) =>
-  SHIP_STATS[s.kind].speed * (s.owner === 'player' && !isWarship(s.kind) && has(w, 'drives') ? 1.2 : 1) * (s.fit === 'tuned' ? 1.25 : 1);
+  SHIP_STATS[s.kind].speed * (s.owner === 'player' && !isWarship(s.kind) && has(w, 'drives') ? 1.2 : 1) * (s.fit === 'tuned' ? 1.25 : 1) * (s.post !== undefined && knows(bossOf(w, s), 'swift') ? 1.15 : 1);
 export const saleBonus = (w: World) => (has(w, 'brokers') ? 1.08 : 1) + refined(w, 'Trade');
+/** What a ship of the player's gets for a sale, next to the price on the board. */
+export const salesOf = (w: World, s: Ship) => saleBonus(w) * (s.post !== undefined && knows(bossOf(w, s), 'haggler') ? 1.1 : 1);
 /** How hard the player's warships hit, against anyone else's. */
 export const gunnery = (w: World) => (has(w, 'gunnery') ? 1.25 : 1) + refined(w, 'War');
 /** How far a delivery moves a power's opinion. */
 export const goodwill = (w: World) => (has(w, 'envoys') ? 1.5 : 1) + refined(w, 'The old light');
-export const maxModules = (w: World) => (has(w, 'annex') ? 6 : TUNING.maxModules);
+export const slotsOf = (w: World, s: Station) => SIZES[s.size ?? 0]!.slots + (has(w, 'annex') ? 2 : 0);
 export const buildDiscount = (w: World) => (has(w, 'prefab') ? 0.75 : 1);
 
 /** How fast a station works. Systems we hold run better than ones we lease in. */

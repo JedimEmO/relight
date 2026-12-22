@@ -12,7 +12,6 @@ import { marketShare, overheadOf } from '../src/sim/step';
 import type { World } from '../src/sim/types';
 import { heldBy } from '../src/sim/war';
 import { createWorld, freeSlot, makeShip, makeStation, quirksOf } from '../src/sim/world';
-import { pending } from '../src/sim/yards';
 import { leaning } from '../src/ui/goal';
 import { established, run, supply } from './helpers';
 
@@ -102,19 +101,23 @@ describe('wings', () => {
     const wing = w.navy.wings[0]!;
     cmd.stationNavy(w, id, wing.id);
     expect(cmd.orderWing(w, wing.id, 'raid')).toBeNull();
-    // Old ships are retired and new ones ordered all the time, so what counts is ships and orders together.
-    const fleet = () => w.ships.filter((s) => s.owner === 'compact' && !isWarship(s.kind)).length + pending(w, 'compact').length;
-    const before = fleet();
-    run(w, 1800);
+    const fleet = () => w.ships.filter((s) => s.owner === 'compact' && !isWarship(s.kind)).length;
+    for (let i = 0; i < 1800; i++) {
+      const before = fleet();
+      const signals = run(w, 1);
+      // Old ships are retired on the minute. At any other time, nobody goes missing for having been boarded.
+      if (w.tick % 60 && signals.some((s) => s.type === 'boarded' && s.by === 'player') && !signals.some((s) => s.type === 'explosion')) expect(fleet()).toBe(before);
+    }
     expect(w.stats.prizes).toBeGreaterThan(0);
     expect(w.powers.compact.standing).toBeLessThan(0);
-    expect(fleet()).toBeGreaterThanOrEqual(before - 2);
   });
 
   it('a blockade shuts the stations there, and wears a power down until it signs', () => {
     const w = established();
     const id = front(w, 'choir');
     cmd.declareFeud(w, 'choir', []);
+    // Nobody else may take the system first.
+    const calm = () => { for (const r of w.relations) Object.assign(r, { war: false, heat: 0 }); };
     navy(w, 8);
     w.navy.supply = 1;
     for (const s of w.ships) if (s.owner === 'choir' && s.kind === 'frigate') s.hp = 1;
@@ -124,6 +127,7 @@ describe('wings', () => {
     let shut = false;
     for (let i = 0; i < 90 && w.powers.choir.strain < 100; i++) {
       for (const s of w.ships) if (s.owner === 'player') s.hp = 330;
+      calm();
       run(w, 60);
       if (w.blockades.includes(id)) {
         shut = true;
