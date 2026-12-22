@@ -11,7 +11,7 @@ function shape(s: Station, dark: boolean) {
   if (s.owner === 'swarm') return nest();
   if (s.owner === 'pirate') return haven();
   if (!s.modules.length) return scaffold();
-  return station(s.modules.map((m) => m.id), dark ? '#2a3312' : FACTIONS[s.owner].color);
+  return station(s.modules, dark ? '#2a3312' : FACTIONS[s.owner].color, s.size ?? 0);
 }
 
 /** Stations, rebuilt only when their modules or owner change. */
@@ -29,7 +29,7 @@ export class Stations {
       if (s.slot < 0 || !w.sectors[s.sector]!.discovered) continue;
       seen.add(s.id);
       const dark = w.sectors[s.sector]!.owner === 'swarm';
-      const key = `${s.owner}|${dark}|${s.modules.map((m) => m.id).join()}`;
+      const key = `${s.owner}|${dark}|${s.size ?? 0}|${s.modules.map((m) => m.id + (m.mark ?? '')).join()}`;
       let at = this.live.get(s.id);
       if (!at || at.key !== key) {
         if (at) this.drop(s.id);

@@ -2,11 +2,12 @@ import { useState } from 'preact/hooks';
 import type { PanelId } from '../game';
 import * as cmd from '../sim/commands';
 import { RANKS, cities, rankAt } from '../sim/colonies';
-import { FACTIONS, MODULES, POWERS, TUNING, WARES, WARE_IDS } from '../sim/data';
+import { offerFor } from '../sim/crew';
+import { FACTIONS, MODULES, POWERS, SIZES, TUNING, WARES, WARE_IDS } from '../sim/data';
 import { fillOf, buys, hostileTo, trustedBy, warsOf } from '../sim/economy';
 import { nameOf } from '../sim/nav';
 import { buyoutPrice, rivalShips, rivalStations, worth } from '../sim/rival';
-import { concordMinutes, marketShare, overheadOf } from '../sim/step';
+import { concordMinutes, marketShare, overheadOf, wagesOf } from '../sim/step';
 import { stationById } from '../sim/ships';
 import { BRANCHES, REFINEMENTS, TECH_IDS, branchDone, has, refineCost, refinedTo, techDef, type TechId } from '../sim/tech';
 import type { PowerId, VictoryId } from '../sim/types';
@@ -73,8 +74,8 @@ function Company(ctx: Ctx & { beckon?: string }) {
             {stations.map((s) => (
               <li key={s.id}>
                 <button class={picked('station', s.id) ? 'row go on' : 'row go'} onClick={() => { sound.click(); visit(ctx, { kind: 'station', id: s.id }); }}>
-                  <b>{s.name}</b>
-                  <span class="dim">{nameOf(w, s.sector)}. {w.sectors[s.sector]!.owner === 'swarm' ? 'Overrun' : s.project ? 'Under construction' : s.modules.every((m) => m.running || !MODULES[m.id].cycle) ? 'Running' : 'Partly idle'}</span>
+                  <b>{s.name}{s.manager && offerFor(s.manager) && <i class="tag">{s.manager.name.split(' ')[0]} can learn something</i>}</b>
+                  <span class="dim">{s.size ? `${SIZES[s.size]!.name} in ` : ''}{nameOf(w, s.sector)}. {w.sectors[s.sector]!.owner === 'swarm' ? 'Overrun' : s.project ? (s.project.kind === 'station' ? 'Under construction' : 'Building') : s.modules.every((m) => m.running || !MODULES[m.id].cycle) ? 'Running' : 'Partly idle'}</span>
                 </button>
               </li>
             ))}
@@ -82,6 +83,7 @@ function Company(ctx: Ctx & { beckon?: string }) {
         </>
       )}
       {stations.length > 1 && <p class="dim">Running {stations.length} stations costs {num(overheadOf(w))} credits a minute. Each new one makes all of them a little dearer.</p>}
+      {wagesOf(w) > 0 && <p class="dim">Managers’ wages come to {num(wagesOf(w))} a minute.</p>}
       {w.books.minutes > 1 && w.stats.trips > 0 && <button class="link more" onClick={() => { sound.click(); game.read({ kind: 'company' }); }}>See where the money comes from</button>}
       <Colonies {...ctx} />
       <Contracts {...ctx} />

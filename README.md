@@ -49,6 +49,11 @@ We can order a freighter or a hauler from another yard, and it takes longer when
 A shipyard of our own also builds couriers, tankers and bulk haulers, fits them out, and sells ships to anyone who asks.
 
 We trade by hand, hire pilots, fill contracts, build stations and claim systems of our own.
+A station of ours starts as a platform with room for four modules, and grows from there.
+We hire somebody to run it and post ships there; the manager finds work for them,
+learns from everything the station makes and moves, and asks us to choose what to be good at next.
+Each module can be improved twice. The second time, it picks a speciality and keeps it.
+
 A rival company does the same on the same markets, and can be bought out once we can afford it.
 Pirates take cargo, never ships. We can pay them, join them or burn them out.
 
@@ -115,7 +120,7 @@ Small changes to prices or freighter counts can stall the war or flood the marke
 and it shows within a second.
 
 `tools/shots.ts`, `tools/playtest.ts` and `tools/soak.ts` start Chrome and drive a dev server on port 5199,
-so run `npx vite --port 5199` first.
+so run `npx vite --port 5199` first, or name another one in `SHOT_URL`.
 
 ## Textures
 

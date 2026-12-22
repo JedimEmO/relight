@@ -414,7 +414,12 @@ const MODULE: Record<ModuleId, () => Kit> = {
   },
 };
 
-export function station(modules: ModuleId[], livery: string): Kit {
+/** Where modules go: opposite each other first, so a small station still looks finished, then outwards. */
+const BERTHS: [turn: number, out: number][] = [
+  [0, 9.4], [Math.PI, 9.4], [HALF, 9.4], [-HALF, 9.4], [HALF / 2, 13], [Math.PI + HALF / 2, 13], [Math.PI - HALF / 2, 13], [-HALF / 2, 13], [0, 18], [Math.PI, 18],
+];
+
+export function station(modules: { id: ModuleId; mark?: number }[], livery: string, size = 0): Kit {
   const k = new Kit()
     .hull(tube(2.3, 2.4, 18), STEEL)
     .hull(tube(1.6, 4.6, 14, 1.1), PALE, { at: [0, 1.2, 0] })
@@ -424,14 +429,32 @@ export function station(modules: ModuleId[], livery: string): Kit {
     .glow(ball(0.24), livery, 8, { at: [0, 8, 0] });
   windows(k, 2.33, 0.4, 20);
   windows(k, 2.33, -0.4, 20);
-  modules.forEach((id, i) => {
-    // First two opposite each other, so a small station still looks finished.
-    const a = [0, Math.PI, HALF, -HALF, HALF / 2, Math.PI + HALF / 2][i]! + 0.35;
-    const out = i > 3 ? 13 : 9.4;
+  // Every time a station grows, its middle gets taller and it hangs out another ring.
+  if (size > 0) {
+    k.hull(tube(1.9, 2.2, 16, 1.4), STEEL, { at: [0, -2, 0] }).hull(ring(3.4, 0.34, 6, 36), PALE, { at: [0, -2.6, 0], turn: [HALF, 0, 0] });
+    k.glow(ring(3.4, 0.09, 4, 48), livery, 2.4, { at: [0, -2.2, 0], turn: [HALF, 0, 0] });
+  }
+  if (size > 1) {
+    k.hull(tube(1.8, 2.6, 16, 1.5), STEEL, { at: [0, 4.2, 0] }).hull(tube(2.7, 0.5, 20), PALE, { at: [0, 5.2, 0] });
+    windows(k, 1.72, 4.2, 14);
+    k.glow(ring(2.7, 0.07, 4, 40), livery, 3, { at: [0, 5.5, 0], turn: [HALF, 0, 0] });
+  }
+  if (size > 2) {
+    k.hull(ring(15.4, 0.42, 6, 72), STEEL, { turn: [HALF, 0, 0] }).glow(ring(15.4, 0.07, 4, 90), livery, 1.1, { at: [0, 0.46, 0], turn: [HALF, 0, 0] });
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      k.hull(box(1.5, 0.9, 1.2), i % 3 ? PALE : DARK, { at: [Math.cos(a) * 15.4, 0, -Math.sin(a) * 15.4], turn: [0, a, 0] });
+    }
+  }
+  modules.forEach(({ id, mark = 0 }, i) => {
+    const [turn, out] = BERTHS[i % BERTHS.length]!;
+    const a = turn + 0.35;
     const [x, z] = [Math.cos(a), -Math.sin(a)];
     k.hull(box(out - 3.4, 0.6, 0.8), DARK, { at: [x * out * 0.49, -0.2, z * out * 0.49], turn: [0, a, 0] });
     k.glow(box(3.2, 0.08, 0.12), livery, 2.6, { at: [x * 4.4, 0.14, z * 4.4], turn: [0, a, 0] });
-    k.add(MODULE[id](), { at: [x * out, 0, z * out], turn: [0, a, 0], scale: 1.18 });
+    k.add(MODULE[id](), { at: [x * out, 0, z * out], turn: [0, a, 0], scale: 1.18 + mark * 0.08 });
+    // A lamp on the arm for every improvement.
+    for (let n = 0; n < mark; n++) k.glow(ball(0.24), '#ffdf94', 6, { at: [x * (6 + n * 0.8), 0.42, z * (6 + n * 0.8)] });
   });
   return k;
 }

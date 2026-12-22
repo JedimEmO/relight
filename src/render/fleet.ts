@@ -19,6 +19,8 @@ export interface ShipView {
   ax: number; az: number; bx: number; bz: number;
   avx: number; avz: number; bvx: number; bvz: number;
   x: number; z: number; y: number;
+  /** Height it keeps in open space, and the height it is making for. Ships rise over a station instead of flying through it. */
+  lane: number; rise: number;
   heading: number;
   bank: number;
   jumping: boolean;
@@ -98,13 +100,15 @@ export class Fleet {
   /** Takes a new tick's positions as the next points to glide to. */
   sync(w: World): void {
     for (const v of this.views.values()) v.seen = false;
+    const ports = new Map<string, World['stations']>();
+    for (const s of w.stations) ports.set(s.sector, [...(ports.get(s.sector) ?? []), s]);
     for (const s of w.ships) {
       const { x, z } = sample(w, s);
       let v = this.views.get(s.id);
       if (!v) {
         v = {
           id: s.id, kind: s.kind, owner: s.owner, ax: x, az: z, bx: x, bz: z, avx: 0, avz: 0, bvx: 0, bvz: 0,
-          x, z, y: ((s.id * 37) % 9) - 1, heading: 0, bank: 0, jumping: false, trail: new Float32Array(TRAIL * 2), trailAt: 0,
+          x, z, y: ((s.id * 37) % 9) - 1, lane: ((s.id * 37) % 9) - 1, rise: 0, heading: 0, bank: 0, jumping: false, trail: new Float32Array(TRAIL * 2), trailAt: 0,
           seen: true, target: null, hurt: 0, hp: s.hp, shown: false,
         };
         for (let i = 0; i < TRAIL; i++) v.trail.set([x, z], i * 2);
@@ -119,6 +123,8 @@ export class Fleet {
         v.ax = v.x = x; v.az = v.z = z; v.avx = v.avz = v.bvx = v.bvz = 0;
         for (let i = 0; i < TRAIL; i++) v.trail.set([x, z], i * 2);
       }
+      v.rise = v.lane;
+      if (!s.jump) for (const at of ports.get(s.sector) ?? []) if (Math.hypot(at.x - s.x, at.y - s.y) < 26) v.rise = 6 + (s.id % 3);
       v.owner = s.owner;
       v.jumping = s.jump !== null;
       v.target = s.target;
@@ -151,6 +157,7 @@ export class Fleet {
       const [dx, dz] = [nx - v.x, nz - v.z];
       const speed = Math.hypot(dx, dz) / Math.max(dt, 0.001);
       v.x = nx; v.z = nz;
+      v.y += (v.rise - v.y) * Math.min(1, dt * 1.6);
       if (speed > 0.6) {
         const want = Math.atan2(dz, dx);
         const turn = ((want - v.heading + Math.PI * 3) % (Math.PI * 2)) - Math.PI;

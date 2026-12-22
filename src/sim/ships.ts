@@ -13,10 +13,11 @@ import type { CivilKind, FactionId, SectorId, Ship, Signal, Station, WareId, Wor
 
 export const stationById = (w: World, id: number) => w.stations.find((s) => s.id === id);
 
-/** A berth just off the station, different for each ship so they do not stack. */
+/** A berth outside the modules, different for each ship so they do not stack. */
 function berth(s: Station, ship: Ship): Place {
   const a = ship.id * 2.399;
-  return { sector: s.sector, x: s.x + Math.cos(a) * 7, y: s.y + Math.sin(a) * 7 };
+  const out = s.modules.length > 4 ? 21 : 16;
+  return { sector: s.sector, x: s.x + Math.cos(a) * out, y: s.y + Math.sin(a) * out };
 }
 
 export function flyTo(w: World, ship: Ship, to: Place, chart: Chart = chartFor(w, ship.owner)): void {

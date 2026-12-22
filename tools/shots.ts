@@ -71,10 +71,45 @@ const show = (p: Page, modules: string[], d = 46, open = true) => p.evaluate(asy
   game.changed();
 }, { modules, d, open });
 
+const tab = async (p: Page, name: string) => { await p.click(`.sides [role=tab]:has-text("${name}")`); await p.waitForTimeout(400); };
+/** A station with a manager, workers and some history. */
+const led = async (p: Page, size: number, modules: string[], d = 80) => {
+  await prosper(p, 20);
+  await show(p, modules, d);
+  await p.evaluate(async ({ size }) => {
+    const load = (path: string) => import(/* @vite-ignore */ path);
+    const [cmd, { step }, { refresh }] = await Promise.all([load('/src/sim/commands.ts'), load('/src/sim/step.ts'), load('/src/sim/economy.ts')]);
+    const { game } = window.relight;
+    const w = game.world;
+    const s = w.stations.find((x) => x.name === 'Candlewick')!;
+    for (let i = 0; i < 70; i++) step(w, []);
+    w.credits = 90000;
+    cmd.hireManager(w, s.id, w.hands[0]!.name);
+    const m = s.manager!;
+    Object.assign(m, { level: 3, xp: 170, perks: [m.offers[0]![0], m.offers[1]![1]] });
+    s.size = size;
+    s.modules.forEach((x, i) => { if (i % 3 !== 2) x.mark = 1 + (i % 2); });
+    refresh(w, s);
+    for (const k of cmd.playerShips(w).slice(1, 4)) cmd.postShip(w, k.id, s.id);
+    for (let i = 0; i < 90; i++) step(w, []);
+    w.story = null;
+    game.changed();
+  }, { size });
+  await p.waitForTimeout(2500);
+};
+
 const scenes: Record<string, (p: Page) => Promise<void>> = {
+  async managed(p) { await led(p, 1, ['smelter', 'mine', 'platers', 'habitat', 'machine']); await tab(p, 'Crew'); },
+  async workers(p) { await scenes.managed!(p); await p.evaluate(() => { document.querySelector('.inspector')!.scrollTop = 520; }); await p.waitForTimeout(300); },
+  async hire(p) { await prosper(p, 20); await show(p, ['smelter', 'mine', 'habitat'], 70); await p.evaluate(async () => { const path = '/src/sim/step.ts'; const { step } = await import(/* @vite-ignore */ path); const { game } = window.relight; for (let i = 0; i < 70; i++) step(game.world, []); game.world.story = null; game.world.credits = 20000; game.changed(); }); await tab(p, 'Manager'); },
+  async improve(p) { await led(p, 1, ['smelter', 'mine', 'platers', 'habitat', 'machine']); await p.click('.module >> nth=1'); await p.waitForTimeout(300); await p.evaluate(() => { document.querySelector('.inspector')!.scrollTop = 360; }); await p.waitForTimeout(300); },
+  async grow(p) { await led(p, 1, ['smelter', 'mine', 'platers', 'habitat', 'machine']); await tab(p, 'Build'); },
+  async hub(p) { await led(p, 2, ['smelter', 'mine', 'platers', 'habitat', 'machine', 'lens'], 58); await p.evaluate(() => window.relight.game.select(null)); await p.waitForTimeout(1200); },
+  async citadel(p) { await led(p, 3, ['smelter', 'mine', 'platers', 'habitat', 'machine', 'lens', 'habitat', 'observatory'], 70); await p.evaluate(() => window.relight.game.select(null)); await p.waitForTimeout(1200); },
+  async posted(p) { await led(p, 1, ['smelter', 'mine', 'platers']); await p.evaluate(() => { const { game } = window.relight; game.select({ kind: 'ship', id: game.world.ships.find((s) => s.post !== undefined)!.id }); }); await p.waitForTimeout(400); },
   async yard(p) { await prosper(p, 20); await show(p, ['civilyard', 'platers', 'habitat'], 70); await p.waitForTimeout(3000); },
-  async yardlow(p) { await scenes.yard!(p); await p.evaluate(() => { document.querySelector('.inspector')!.scrollTop = 520; }); await p.waitForTimeout(500); },
-  async picker(p) { await scenes.yard!(p); await p.evaluate(() => { const el = document.querySelector('.inspector')!; [...el.querySelectorAll<HTMLElement>('[role=tab]')].find((b) => b.textContent!.startsWith('Assemble'))!.click(); el.scrollTop = 99999; }); await p.waitForTimeout(500); },
+  async yardlow(p) { await scenes.yard!(p); await tab(p, 'Ships'); await p.evaluate(() => { document.querySelector('.inspector')!.scrollTop = 520; }); await p.waitForTimeout(500); },
+  async picker(p) { await scenes.yard!(p); await tab(p, 'Build'); await p.evaluate(() => { const el = document.querySelector('.inspector')!; [...el.querySelectorAll<HTMLElement>('[role=tab]')].find((b) => b.textContent!.startsWith('Assemble'))!.click(); el.scrollTop = 99999; }); await p.waitForTimeout(500); },
   async works1(p) { await prosper(p, 5); await show(p, ['skimmer', 'lode', 'polymer', 'lens'], 48, false); await p.waitForTimeout(3000); },
   async works2(p) { await prosper(p, 5); await show(p, ['machine', 'engine', 'emitter', 'clinic'], 48, false); await p.waitForTimeout(3000); },
   async works3(p) { await prosper(p, 5); await show(p, ['atelier', 'civilyard', 'platers', 'habitat'], 48, false); await p.waitForTimeout(3000); },

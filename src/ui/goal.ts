@@ -2,6 +2,7 @@ import type { Game, PanelId, Selection } from '../game';
 import type { World } from '../sim/types';
 import * as cmd from '../sim/commands';
 import { RANKS, WORKS, rankAt } from '../sim/colonies';
+import { workersOf } from '../sim/crew';
 import { FACTIONS, POWERS, SHIP_STATS, TUNING } from '../sim/data';
 import { marketShare } from '../sim/step';
 import { has } from '../sim/tech';
@@ -53,10 +54,10 @@ export function goalFor(game: Game): Goal | null {
   const ships = cmd.playerShips(w);
   const first = ships[0]!;
   const helm = ships.find((s) => !s.pilot);
-  const open = (id: number) => game.selection?.kind === 'ship' && game.selection.id === id;
+  const picked = (id: number) => game.selection?.kind === 'ship' && game.selection.id === id;
   if (w.stats.trips === 0) {
     if (first.phase !== 'idle') return { text: `${first.name} is on its way`, why: 'Follow it, or look around the port. Drag to move the map and scroll to zoom.' };
-    return open(first.id)
+    return picked(first.id)
       ? { text: 'Pick a deal', why: 'You pay for the goods when they sell, so you cannot go broke.', beckon: 'deal' }
       : { text: 'Make your first delivery', why: `Start by selecting your ship, ${first.name}.`, select: { kind: 'ship', id: first.id }, beckon: 'ship' };
   }
@@ -81,6 +82,10 @@ export function goalFor(game: Game): Goal | null {
   if (!w.tech.length && w.insight >= 8) return { text: 'Learn something new', why: 'Charting, contracts and strange encounters earn insight. Spend it on research.', panel: 'research', beckon: 'research' };
   const stations = cmd.playerStations(w);
   if (!stations.length) return { text: 'Build your first station', why: 'Pick a system with something to dig, or build at Lantern Rest. Powers lease space to those they trust.', select: { kind: 'sector', id: 'lantern' }, beckon: 'build' };
+  const open = stations.filter((s) => s.modules.length);
+  const led = open.find((s) => s.manager);
+  if (open[0] && !led && w.hands.length) return { text: `Find somebody to run ${open[0].name}`, why: 'A manager puts ships to work for the station, and learns as it grows.', select: { kind: 'station', id: open[0].id }, beckon: 'manager' };
+  if (led && open.length < 4 && !open.some((s) => workersOf(w, s).length)) return { text: `Give ${led.manager!.name} a ship`, why: 'Post one at the station, under Crew. It fetches what runs low and sells what piles up.', select: { kind: 'station', id: led.id }, beckon: 'workers' };
   if (!w.lit.includes(GATE)) {
     return cmd.gateSite(w, GATE)
       ? { text: 'Feed the gate', why: 'Order some pilots to “My stations”. They bring fuel, alloy and circuits.', select: { kind: 'gate', link: GATE, at: 'lantern' } }

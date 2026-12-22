@@ -2,8 +2,10 @@ import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import * as cmd from '../sim/commands';
 import { ColonySection } from './colony';
+import { berthsOf, bossOf, offerFor, workersOf, POLICIES } from '../sim/crew';
+import { Crew, Expand, ModuleRow, buildTitle } from './crew';
 import { HavenCard, SendWings, WingPicker } from './wings';
-import { CIVIL, EXTRAS, FACTIONS, FITS, MODULES, SHIP_STATS, TUNING, WARES, WARE_IDS, WARSHIP_COST, had, hullOf, isWarship } from '../sim/data';
+import { CIVIL, EXTRAS, FACTIONS, FITS, MODULES, SHIP_STATS, SIZES, TUNING, WARES, WARE_IDS, WARSHIP_COST, had, hullOf, isWarship } from '../sim/data';
 import { askPrice, available, bidPrice, buys, findDeals, hostileTo, isPower, queueNeed, room, sells, type Deal } from '../sim/economy';
 import { defOf, nameOf } from '../sim/nav';
 import { scarcest } from '../sim/rival';
@@ -18,7 +20,7 @@ import { Lettering } from './lettering';
 import { Yard } from './yards';
 
 /** Whatever is selected, on the right. */
-export function Inspector(ctx: Ctx & { beckon?: string }) {
+export function Inspector(ctx: Ctx & { beckon?: string; about?: number }) {
   const { game } = ctx;
   const w = game.world;
   const sel = game.selection;
@@ -30,7 +32,8 @@ export function Inspector(ctx: Ctx & { beckon?: string }) {
     key = `ship${sel.id}`;
   } else if (sel?.kind === 'station') {
     const s = stationById(w, sel.id);
-    if (s) body = <StationCard {...ctx} station={s} />;
+    // A hint is about one station, so the others keep quiet.
+    if (s) body = <StationCard {...ctx} beckon={ctx.about === s.id ? ctx.beckon : undefined} station={s} />;
     key = `station${sel.id}`;
   } else if (sel?.kind === 'sector') {
     body = w.sectors[sel.id]!.discovered ? <SectorCard {...ctx} id={sel.id} /> : <UnchartedCard {...ctx} id={sel.id} />;
@@ -93,6 +96,7 @@ function ShipCard(ctx: Ctx & { ship: Ship; beckon?: string }) {
   const deals = free ? shortlist(findDeals(w, ship, 400), !!ship.cargo) : [];
   const { only } = CIVIL[ship.kind as CivilKind];
   const { pilot } = ship;
+  const boss = bossOf(w, ship);
   return (
     <>
       <h1>{ship.name}</h1>
@@ -127,7 +131,7 @@ function ShipCard(ctx: Ctx & { ship: Ship; beckon?: string }) {
         <>
           <h2>{pilot.name}, pilot</h2>
           <p class="dim">
-            Flies up to {1 + pilot.level + (has(w, 'ledgers') ? 1 : 0)} jumps for a deal.
+            {boss ? `Goes where ${boss.manager?.name ?? boss.name} says.` : `Flies up to ${1 + pilot.level + (has(w, 'ledgers') ? 1 : 0)} jumps for a deal.`}
             {TUNING.pilotLevels[pilot.level] !== undefined && ` ${TUNING.pilotLevels[pilot.level]! - pilot.xp} more deliveries to learn a longer route.`}
           </p>
           <Orders ctx={ctx} ship={ship} order={pilot.order} />
@@ -147,6 +151,8 @@ function ShipCard(ctx: Ctx & { ship: Ship; beckon?: string }) {
 function Orders({ ctx: { game, sound }, ship, order }: { ctx: Ctx; ship: Ship; order: PilotOrder }) {
   const w = game.world;
   const met = (Object.keys(w.powers) as PowerId[]).filter((p) => Object.values(w.sectors).some((s) => s.discovered && s.owner === p));
+  // A post is an order like any other, only that somebody else thinks it through.
+  const posts = cmd.playerStations(w).filter((s) => s.manager && (ship.post === s.id || workersOf(w, s).length < berthsOf(s)));
   const choices: [PilotOrder, string, string, boolean][] = [
     ['free', 'Any profit', 'Takes the best deal in range.', false],
     ['contracts', 'Contracts first', 'Fills any contract in range that can still be met. Otherwise takes the best deal.', false],
@@ -155,9 +161,14 @@ function Orders({ ctx: { game, sound }, ship, order }: { ctx: Ctx; ship: Ship; o
   ];
   return (
     <div class="orders" role="radiogroup" aria-label="Orders">
+      {posts.map((s) => (
+        <button key={s.id} role="radio" aria-checked={ship.post === s.id} class={ship.post === s.id ? 'order on' : 'order'} onClick={() => { sound.click(); cmd.postShip(w, ship.id, s.id); game.changed(); }}>
+          <b>Work for {s.name}</b><small>{s.manager!.name} finds the jobs. {POLICIES[s.policy ?? 'even'].name}.</small>
+        </button>
+      ))}
       {choices.map(([id, label, about, shut]) => (
-        <button key={id} role="radio" aria-checked={order === id} disabled={shut} class={order === id ? 'order on' : 'order'}
-          onClick={() => { sound.click(); cmd.setOrder(w, ship.id, id); game.changed(); }}>
+        <button key={id} role="radio" aria-checked={ship.post === undefined && order === id} disabled={shut} class={ship.post === undefined && order === id ? 'order on' : 'order'}
+          onClick={() => { sound.click(); cmd.postShip(w, ship.id, null); cmd.setOrder(w, ship.id, id); game.changed(); }}>
           <b>{label}</b><small>{shut ? 'They will not trade with you.' : about}</small>
         </button>
       ))}
@@ -181,9 +192,13 @@ function moduleState(s: Station, m: Station['modules'][number]): string {
   return m.id === 'shipyard' ? 'Fleet at full strength' : 'Storage full';
 }
 
-function StationCard(ctx: Ctx & { station: Station }) {
-  const { game, station: s } = ctx;
+type Side = 'work' | 'crew' | 'ships' | 'build';
+
+function StationCard(ctx: Ctx & { station: Station; beckon?: string }) {
+  const { game, sound, station: s, beckon } = ctx;
   const w = game.world;
+  const [side, turn] = useState<Side>('work');
+  const [unfolded, unfold] = useState<number | null>(null);
   const mine = s.owner === 'player';
   const dark = w.sectors[s.sector]!.owner === 'swarm';
   const contract = w.contracts.find((c) => c.station === s.id);
@@ -198,10 +213,25 @@ function StationCard(ctx: Ctx & { station: Station }) {
       </>
     );
   }
+  const docks = s.modules.some((m) => m.id === 'drydock');
+  const running = mine && s.modules.length > 0;
+  const pending = !!s.manager && !!offerFor(s.manager);
+  // Only stations of the player's have more to them than what is on the shelves.
+  const sides = ([['work', 'Work', false], ['crew', s.manager ? 'Crew' : 'Manager', pending || (!s.manager && w.hands.length > 0)], ['ships', 'Ships', false], ['build', 'Build', false]] as [Side, string, boolean][])
+    .filter(([id]) => id !== 'ships' || docks || hasYard(s));
+  const at = running ? side : 'work';
+  const modules = (
+    <>
+      <h2>Modules{mine && <span class="dim"> {s.modules.length} of {slotsOf(w, s)}</span>}</h2>
+      <ul class="modules">
+        {s.modules.map((m, i) => <ModuleRow key={i} {...ctx} at={i} state={dark ? 'Dark' : moduleState(s, m)} open={unfolded === i} toggle={() => unfold(unfolded === i ? null : i)} />)}
+      </ul>
+    </>
+  );
   return (
     <>
       <h1>{s.name}</h1>
-      <p style={{ color: hueOf(s.owner) }}>{mine ? 'Yours' : FACTIONS[s.owner].name}<span class="dim">, in <PlaceLink ctx={ctx} id={s.sector} /></span></p>
+      <p style={{ color: hueOf(s.owner) }}>{mine ? (s.size ? `Your ${SIZES[s.size]!.name.toLowerCase()}` : 'Yours') : FACTIONS[s.owner].name}<span class="dim">, in <PlaceLink ctx={ctx} id={s.sector} /></span></p>
       {dark && <p class="warn">The Swarm has overrun this system. The station is dark until someone clears it.</p>}
       {contract && (
         <div class="offer">
@@ -212,12 +242,19 @@ function StationCard(ctx: Ctx & { station: Station }) {
       )}
       {s.project && s.project.kind !== 'gate' && (
         <>
-          <h2>Building {MODULES[s.project.module!].name.toLowerCase()}</h2>
+          <h2>{buildTitle(s)}</h2>
           <ProjectList project={s.project} />
-          <p class="dim">Free traders bring goods for pay. Pilots ordered to “My stations” bring them sooner.</p>
+          <p class="dim">Free traders bring goods for pay. {s.manager ? 'Workers here bring them too' : 'Pilots ordered to “My stations” bring them sooner'}.</p>
         </>
       )}
-      {s.modules.length > 0 && (
+      {running && (
+        <div class="tabs small sides" role="tablist">
+          {sides.map(([id, label, dot]) => (
+            <button key={id} role="tab" aria-selected={at === id} class={`${at === id ? 'tab on' : 'tab'}${beckon && at !== id && (beckon === 'manager' || beckon === 'workers') && id === 'crew' ? ' beckon' : ''}`} onClick={() => { sound.click(); turn(id); }}>{label}{dot && <i class="dot" />}</button>
+          ))}
+        </div>
+      )}
+      {s.modules.length > 0 && at === 'work' && (
         <>
           <h2>Goods</h2>
           <ul class="stock">
@@ -231,23 +268,19 @@ function StationCard(ctx: Ctx & { station: Station }) {
               </li>
             ))}
           </ul>
-          <h2>Modules{mine && <span class="dim"> {s.modules.length} of {slotsOf(w, s)}</span>}</h2>
-          <ul class="modules">
-            {s.modules.map((m, i) => (
-              <li key={i} title={MODULES[m.id].about}>
-                <b>{MODULES[m.id].name}</b>
-                <small>{dark ? 'Dark' : moduleState(s, m)}</small>
-              </li>
-            ))}
-          </ul>
+          {modules}
         </>
       )}
-      {mine && s.modules.some((m) => m.id === 'drydock') && <Slip {...ctx} station={s} />}
-      {hasYard(s) && !dark && <Yard {...ctx} station={s} />}
-      {mine && !s.project && s.modules.length < slotsOf(w, s) && (
+      {at === 'crew' && <Crew {...ctx} />}
+      {at === 'ships' && docks && <Slip {...ctx} />}
+      {(mine ? at === 'ships' : true) && hasYard(s) && !dark && <Yard {...ctx} />}
+      {at === 'build' && (
         <>
-          <h2>Add a module</h2>
-          <ModulePicker {...ctx} sector={s.sector} base={0} run={(id) => cmd.addModule(w, s.id, id)} />
+          <Expand {...ctx} />
+          <h2>Add a module <span class="dim">{s.modules.length} of {slotsOf(w, s)}</span></h2>
+          {s.project ? <p class="dim">Finish the current build first.</p>
+            : s.modules.length >= slotsOf(w, s) ? <p class="dim">No room left. You can still improve what is here, under Work.</p>
+              : <ModulePicker {...ctx} sector={s.sector} base={0} works={s} run={(id) => cmd.addModule(w, s.id, id)} />}
         </>
       )}
     </>
@@ -279,7 +312,7 @@ const GROUPS: [string, ModuleId[]][] = [
   ['Ships', ['civilyard', 'drydock', 'bastion', 'depot']],
 ];
 
-function ModulePicker({ game, sound, sector, base, run }: Ctx & { sector: SectorId; base: number; run: (id: ModuleId) => cmd.Refusal }) {
+function ModulePicker({ game, sound, sector, base, works, run }: Ctx & { sector: SectorId; base: number; works?: Station; run: (id: ModuleId) => cmd.Refusal }) {
   const w = game.world;
   const groups = GROUPS.map(([title, ids]) => [title, ids.filter((id) => !cmd.moduleFits(w, sector, id) && !(base && id === 'depot'))] as const).filter(([, ids]) => ids.length);
   const [tab, open] = useState(groups[0]![0]);
@@ -298,7 +331,7 @@ function ModulePicker({ game, sound, sector, base, run }: Ctx & { sector: Sector
       <div class="picker" key={shown[0]}>
         {shown[1].map((id) => (
           <Buy key={id} game={game} label={MODULES[id].name} detail={<>{wanted.has(id) && <b class="wanted">In short supply. </b>}{MODULES[id].about} <Goods goods={cmd.siteGoods(id, base ? TUNING.stationAlloy : 0)} /> to build.</>}
-            cost={cmd.placeCost(w, sector, base + cmd.moduleCost(w, id))} run={() => run(id)} />
+            cost={works ? cmd.workCost(w, works, cmd.moduleCost(w, id)) : cmd.placeCost(w, sector, base + cmd.moduleCost(w, id))} run={() => run(id)} />
         ))}
       </div>
     </>

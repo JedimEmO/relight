@@ -2,6 +2,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { MAX_AWAY, SPEEDS, type PanelId } from '../game';
 import * as cmd from '../sim/commands';
+import { offerFor } from '../sim/crew';
 import { FACTIONS, POWERS } from '../sim/data';
 import { hostileTo } from '../sim/economy';
 import { nameOf } from '../sim/nav';
@@ -37,7 +38,7 @@ export function Hud({ watch, ...ctx }: Ctx & { watch: () => void }) {
       <Rail {...ctx} goal={goal} watch={watch} />
       <Panel {...ctx} beckon={goal?.beckon} />
       <Ledger {...ctx} />
-      <Inspector {...ctx} beckon={goal?.beckon} />
+      <Inspector {...ctx} beckon={goal?.beckon} about={goal?.select?.kind === 'station' ? goal.select.id : undefined} />
       {game.won ? <Victory {...ctx} id={game.won} /> : (
         <>
           <div class="foot" style={{ '--aside': `${stage.rig.toAside}px` }}>
@@ -120,7 +121,11 @@ const affordable = (w: World) => TECH_IDS.filter((id) => !has(w, id) && techDef(
 
 function badge(w: World, id: PanelId): [count: number, why: string] {
   switch (id) {
-    case 'company': { const n = cmd.playerShips(w).filter((s) => !s.pilot && s.phase === 'idle').length; return [n, `${n} waiting for orders`]; }
+    case 'company': {
+      const n = cmd.playerShips(w).filter((s) => !s.pilot && s.phase === 'idle').length;
+      const m = cmd.playerStations(w).filter((s) => s.manager && offerFor(s.manager)).length;
+      return [n + m, [n && `${n} waiting for orders`, m && `${m} with something to learn`].filter(Boolean).join(', ')];
+    }
     case 'research': { const n = affordable(w); return [n, `${n} within reach`]; }
     case 'powers': { const n = POWERS.filter((p) => hostileTo(w, p)).length; return [n, `${n} hostile to you`]; }
     case 'navy': { const n = heldBy(w, 'player').filter((s) => w.sectors[s]!.claimant && w.sectors[s]!.claimant !== 'player').length; return [n, `${n} of your systems under attack`]; }
