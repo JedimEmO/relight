@@ -91,14 +91,14 @@ export const hops = (g: Galaxy, from: SectorId, to: SectorId, chart: Chart): Sec
 export interface Place extends Vec { sector: SectorId }
 
 /** Seconds to fly between two places, or Infinity with no route. */
-export function travelTime(g: Galaxy, from: Place, to: Place, speed: number, chart: Chart): number {
+export function travelTime(g: Galaxy, from: Place, to: Place, speed: number, chart: Chart, jump = TUNING.jumpSeconds): number {
   const leg = legsFrom(g, chart, from.sector).get(to.sector);
-  return leg ? legTime(leg, from, to, speed) : Infinity;
+  return leg ? legTime(leg, from, to, speed, jump) : Infinity;
 }
-export function legTime(leg: Leg, from: Place, to: Place, speed: number): number {
+export function legTime(leg: Leg, from: Place, to: Place, speed: number, jump = TUNING.jumpSeconds): number {
   if (!leg.out) return Math.hypot(to.x - from.x, to.y - from.y) / speed;
   const distance = Math.hypot(leg.out.x - from.x, leg.out.y - from.y) + leg.middle + Math.hypot(to.x - leg.into!.x, to.y - leg.into!.y);
-  return distance / speed + leg.route.length * TUNING.jumpSeconds;
+  return distance / speed + leg.route.length * jump;
 }
 
 export function pathTo(g: Galaxy, from: Place, to: Place, chart: Chart): PathNode[] {

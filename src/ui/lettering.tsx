@@ -34,23 +34,28 @@ const GLYPHS: Record<string, [width: number, path: string]> = {
 const GAP = 4.6;
 const SPACE = 8;
 
-export function Lettering({ text, size, weight = 1.35 }: { text: string; size: number; weight?: number }) {
+/** Where each stroke of a line of text goes, for whoever draws it. */
+export function strokes(text: string): { width: number; parts: [x: number, path: string][] } {
   let x = 0;
-  const parts = [];
+  const parts: [number, string][] = [];
   for (const ch of text.toLowerCase()) {
     const glyph = GLYPHS[ch];
     if (!glyph) {
       x += SPACE;
       continue;
     }
-    parts.push(<path key={x} d={glyph[1]} transform={`translate(${x} 0)`} />);
+    parts.push([x, glyph[1]]);
     x += glyph[0] + GAP;
   }
-  const width = x - GAP;
+  return { width: x - GAP, parts };
+}
+
+export function Lettering({ text, size, weight = 1.35 }: { text: string; size: number; weight?: number }) {
+  const { width, parts } = strokes(text);
   const k = size / 14;
   return (
     <svg class="lettering" role="img" aria-label={text} width={(width + 2) * k} height={16 * k} viewBox={`-1 -1 ${width + 2} 16`} style={{ strokeWidth: weight }}>
-      {parts}
+      {parts.map(([x, d]) => <path key={x} d={d} transform={`translate(${x} 0)`} />)}
     </svg>
   );
 }

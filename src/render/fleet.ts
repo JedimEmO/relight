@@ -2,13 +2,13 @@ import * as THREE from 'three';
 import { FACTIONS, TUNING } from '../sim/data';
 import { gateAt } from '../sim/nav';
 import type { FactionId, Ship, World } from '../sim/types';
-import { brood, bulker, corsair, courier, destroyer, drone, freighter, frigate, hauler, tanker } from './models';
+import { brood, bulker, corsair, courier, cruiser, cutter, destroyer, drone, freighter, frigate, hauler, lancer, tanker, tender } from './models';
 
 const MAX = 260;
 const TRAIL = 22;
-const KINDS = { freighter, hauler, courier, tanker, bulker, frigate, destroyer, corsair, drone, brood };
-const SIZE: Record<Kind, number> = { freighter: 1, hauler: 1, courier: 1, tanker: 1, bulker: 1.05, frigate: 1.05, destroyer: 1.1, corsair: 1, drone: 1, brood: 1.25 };
-const STERN: Record<Kind, number> = { freighter: 2.4, hauler: 4.4, courier: 1.9, tanker: 4.2, bulker: 6.6, frigate: 2.6, destroyer: 4.6, corsair: 2.1, drone: 1.1, brood: 3.6 };
+const KINDS = { freighter, hauler, courier, tanker, bulker, cutter, frigate, lancer, destroyer, tender, cruiser, corsair, drone, brood };
+const SIZE: Record<Kind, number> = { freighter: 1, hauler: 1, courier: 1, tanker: 1, bulker: 1.05, cutter: 1, frigate: 1.05, lancer: 1.05, destroyer: 1.1, tender: 1.05, cruiser: 1.2, corsair: 1, drone: 1, brood: 1.25 };
+const STERN: Record<Kind, number> = { freighter: 2.4, hauler: 4.4, courier: 1.9, tanker: 4.2, bulker: 6.6, cutter: 1.9, frigate: 2.6, lancer: 2.9, destroyer: 4.6, tender: 3.2, cruiser: 8.3, corsair: 2.1, drone: 1.1, brood: 3.6 };
 type Kind = keyof typeof KINDS;
 
 export interface ShipView {

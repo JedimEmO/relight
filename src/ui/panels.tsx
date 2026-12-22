@@ -1,4 +1,3 @@
-import { useState } from 'preact/hooks';
 import type { PanelId } from '../game';
 import * as cmd from '../sim/commands';
 import { RANKS, cities, rankAt } from '../sim/colonies';
@@ -7,19 +6,20 @@ import { FACTIONS, MODULES, POWERS, SIZES, TUNING, WARES, WARE_IDS } from '../si
 import { fillOf, buys, hostileTo, trustedBy, warsOf } from '../sim/economy';
 import { nameOf } from '../sim/nav';
 import { buyoutPrice, rivalShips, rivalStations, worth } from '../sim/rival';
-import { concordMinutes, marketShare, overheadOf, wagesOf } from '../sim/step';
+import { concordMinutes, marketShare, overheadOf, peaceNeeded, wagesOf } from '../sim/step';
 import { stationById } from '../sim/ships';
-import { BRANCHES, REFINEMENTS, TECH_IDS, branchDone, has, refineCost, refinedTo, techDef, type TechId } from '../sim/tech';
+import { routeTo, starCost } from '../sim/stars';
+import { has } from '../sim/tech';
 import type { PowerId, VictoryId } from '../sim/types';
 import { fleetCap, heldBy, warshipsOf } from '../sim/war';
 import { Buy, clock, count, doing, hueOf, list, Meter, mood, num, ProjectList, Sure, the, visit, type Ctx } from './bits';
 import { Chronicle } from './chronicle';
 import { Colonies } from './colony';
 import { Court, Treaties } from './court';
-import { WingCard } from './wings';
 import { Economy } from './economy';
 import { WARE_COLOR, WareIcon } from './icons';
-import { Slip } from './inspect';
+import { Research, StarLink } from './stars';
+import { Navy } from './war';
 import { OrderShips } from './yards';
 
 export const TITLES: Record<PanelId, string> = {
@@ -45,8 +45,7 @@ function Company(ctx: Ctx & { beckon?: string }) {
   const w = game.world;
   const ships = [...cmd.playerShips(w)].sort((a, b) => Number(!!a.pilot) - Number(!!b.pilot));
   const stations = cmd.playerStations(w);
-  const [all, showAll] = useState(false);
-  const shown = all || ships.length <= 8 ? ships : ships.slice(0, 6);
+  const shown = ships.length <= 8 ? ships : ships.slice(0, 6);
   const picked = (kind: 'ship' | 'station', id: number) => game.selection?.kind === kind && game.selection.id === id;
   return (
     <>
@@ -61,17 +60,17 @@ function Company(ctx: Ctx & { beckon?: string }) {
           </li>
         ))}
       </ul>
-      {shown.length < ships.length && <button class="link more" onClick={() => showAll(true)}>Show all {ships.length} ships</button>}
+      {ships.length > 2 && <Roll {...ctx} which="ships" label={`Manage all ${ships.length} ships`} about="Give many of them the same work at once" />}
       {w.stats.trips > 0 && (
         <div class={beckon === 'buy' ? 'picker beckon-box' : 'picker'}>
-          <OrderShips {...ctx} more={ships.length > 2} />
+          <OrderShips {...ctx} />
         </div>
       )}
       {stations.length > 0 && (
         <>
           <h2>Stations</h2>
           <ul class="rows">
-            {stations.map((s) => (
+            {(stations.length > 7 ? stations.slice(0, 6) : stations).map((s) => (
               <li key={s.id}>
                 <button class={picked('station', s.id) ? 'row go on' : 'row go'} onClick={() => { sound.click(); visit(ctx, { kind: 'station', id: s.id }); }}>
                   <b>{s.name}{s.manager && offerFor(s.manager) && <i class="tag">{s.manager.name.split(' ')[0]} can learn something</i>}</b>
@@ -80,6 +79,7 @@ function Company(ctx: Ctx & { beckon?: string }) {
               </li>
             ))}
           </ul>
+          <Roll {...ctx} which="stations" label={stations.length > 1 ? `Manage all ${stations.length} stations` : 'Standing orders'} about="Managers, workers, and rules for every station" />
         </>
       )}
       {stations.length > 1 && <p class="dim">Running {stations.length} stations costs {num(overheadOf(w))} credits a minute. Each new one makes all of them a little dearer.</p>}
@@ -91,6 +91,11 @@ function Company(ctx: Ctx & { beckon?: string }) {
     </>
   );
 }
+
+/** Opens or closes one of the big tables. */
+const Roll = ({ game, sound, which, label, about }: Ctx & { which: 'ships' | 'stations'; label: string; about: string }) => (
+  <button class="act" aria-expanded={game.roll === which} onClick={() => { sound.click(); game.roll = game.roll === which ? null : which; game.selection = null; game.changed(); }}><span>{label}<small>{about}</small></span></button>
+);
 
 /** The other company, measured against yours. */
 function Competition({ game }: Ctx) {
@@ -107,7 +112,8 @@ function Competition({ game }: Ctx) {
         <span>You</span><Meter value={mine / top} label={`You are worth ${num(mine)}`} /><em>{num(mine)}</em>
         <span>Palehand</span><Meter value={theirs / top} label={`They are worth ${num(theirs)}`} hue={hueOf('rival')} /><em>{num(theirs)}</em>
       </div>
-      {w.credits > price * 0.25 && <Buy game={game} label="Buy them out" detail="Every ship, crew and station of theirs becomes yours" cost={price} run={() => cmd.buyRival(w)} />}
+      {w.credits > price * 0.25 && <Buy game={game} label="Buy them out" detail="Every ship, crew and station of theirs becomes yours" cost={price} run={() => cmd.buyRival(w)} no={has(w, 'buyout') ? null : 'Learn how first.'} />}
+      {w.credits > price * 0.25 && !has(w, 'buyout') && <p class="dim">Takes <StarLink game={game} id="buyout" label="a hostile offer" />, in Research.</p>}
     </>
   );
 }
@@ -134,41 +140,6 @@ function Contracts(ctx: Ctx) {
           );
         })}
       </ul>
-    </>
-  );
-}
-
-/* ---------- research ---------- */
-
-function Research({ game, sound, beckon }: Ctx & { beckon?: string }) {
-  const w = game.world;
-  return (
-    <>
-      <p><b class="insight">{num(Math.floor(w.insight))} insight.</b> <span class="dim">You earn it by charting systems, filling contracts, running observatories, and saying yes to strange things.</span></p>
-      {BRANCHES.map((b) => (
-        <div key={b}>
-          <h2>{b}</h2>
-          <ol class="branch">
-            {TECH_IDS.filter((id) => techDef(id).branch === b).map((id: TechId) => {
-              const t = techDef(id);
-              const known = has(w, id);
-              const locked = !known && !!t.needs && !has(w, t.needs as TechId);
-              return (
-                <li key={id} class={known ? 'known' : locked ? 'locked' : beckon === 'research' && w.insight >= t.cost ? 'open beckon' : 'open'}>
-                  {known || locked ? <div><b>{t.name}</b>{locked && <em>{t.cost}</em>}<small>{t.about}</small></div> : (
-                    <Buy game={game} label={t.name} detail={t.about} cost={t.cost} unit="insight" run={() => { sound.learn(); return cmd.research(w, id); }} />
-                  )}
-                </li>
-              );
-            })}
-            {branchDone(w, b) && (
-              <li class="open">
-                <Buy game={game} label={refinedTo(w, b) ? `${REFINEMENTS[b].name}, ${refinedTo(w, b)} so far` : REFINEMENTS[b].name} detail={`${REFINEMENTS[b].about} Can be repeated.`} cost={refineCost(w, b)} unit="insight" run={() => { sound.learn(); return cmd.refine(w, b); }} />
-              </li>
-            )}
-          </ol>
-        </div>
-      ))}
     </>
   );
 }
@@ -212,7 +183,7 @@ function Powers(ctx: Ctx) {
                     <button class="chip on" onClick={() => { cmd.dictate(w, p, 'tribute', game.pending); game.changed(); }}>Take {num(cmd.tribute(w, p))} credits</button>
                     {cmd.cession(w, p) && <button class="chip on" onClick={() => { cmd.dictate(w, p, 'system', game.pending); game.changed(); }}>Take {nameOf(w, cmd.cession(w, p)!)}</button>}
                   </>
-                  : <button class="chip" disabled={w.credits < cmd.SETTLEMENT} onClick={() => { cmd.settleFeud(w, p, []); game.changed(); }}>Buy peace, {num(cmd.SETTLEMENT)}</button>
+                  : <button class="chip" disabled={w.credits < cmd.settlement(w)} onClick={() => { cmd.settleFeud(w, p, []); game.changed(); }}>Buy peace, {num(cmd.settlement(w))}</button>
                 : <>
                   <button class="chip" disabled={w.credits < cmd.GIFT} title={w.credits < cmd.GIFT ? 'Not enough credits' : `Raises their standing by ${num(cmd.giftWorth(w, p))}`} onClick={() => { cmd.sendGift(w, p); game.changed(); }}>Send a gift, {num(cmd.GIFT)}</button>
                   {cmd.navyShips(w).length > 0 && <Sure label="Declare war" ask="They will shoot on sight. Declare it?" run={() => { cmd.declareFeud(w, p, []); game.changed(); }} />}
@@ -225,7 +196,7 @@ function Powers(ctx: Ctx) {
       {known.length > 1 && (
         <>
           <h2>Between them</h2>
-          <p class="dim">Quarrels build until they are wars, and wars burn until both sides are tired. An envoy costs {num(cmd.ENVOY.credits)} credits and {cmd.ENVOY.insight} insight, and moves things along.</p>
+          <p class="dim">Quarrels build until they are wars, and wars burn until both sides are tired. An envoy costs {num(cmd.envoyCost(w).credits)} credits and {cmd.envoyCost(w).insight} insight, and moves things along.</p>
           <ul class="relations">
             {w.relations.filter((r) => known.includes(r.a) && known.includes(r.b)).map((r) => (
               <li key={r.a + r.b}>
@@ -247,7 +218,8 @@ function Powers(ctx: Ctx) {
 function Envoy({ game, a, b, aim, label }: { game: Ctx['game']; a: PowerId; b: PowerId; aim: 'cool' | 'stir'; label: string }) {
   const w = game.world;
   const distrust = aim === 'cool' ? [a, b].filter((p) => !trustedBy(w, p)) : [];
-  const no = distrust.length ? `${list(distrust.map((p) => `The ${FACTIONS[p].short}`))} must trust you first` : w.credits < cmd.ENVOY.credits || w.insight < cmd.ENVOY.insight ? `Needs ${num(cmd.ENVOY.credits)} credits and ${cmd.ENVOY.insight} insight` : '';
+  const fee = cmd.envoyCost(w);
+  const no = distrust.length ? `${list(distrust.map((p) => `The ${FACTIONS[p].short}`))} must trust you first` : w.credits < fee.credits || w.insight < fee.insight ? `Needs ${num(fee.credits)} credits and ${fee.insight} insight` : '';
   return <button class="chip" disabled={!!no} title={no} onClick={() => { cmd.sendEnvoy(w, a, b, aim); game.changed(); }}>{label}</button>;
 }
 
@@ -264,43 +236,13 @@ function Standing({ value }: { value: number }) {
   );
 }
 
-/* ---------- fleet ---------- */
-
-function Navy(ctx: Ctx) {
-  const { game } = ctx;
-  const w = game.world;
-  const navy = cmd.navyShips(w);
-  const docks = cmd.playerStations(w).filter((s) => s.modules.some((m) => m.id === 'drydock'));
-  const pay = navy.reduce((n, s) => n + TUNING.navyPay[s.kind as 'frigate' | 'destroyer'], 0) * (has(w, 'logistics') ? 0.5 : 1);
-  return (
-    <>
-      {navy.length === 0 && <p>You have no warships. {docks.length ? 'Order one below.' : 'Add a drydock to one of your stations to build them.'} A fleet defends your systems, claims empty ones, hunts pirates or lives like them, and burns out the Swarm.</p>}
-      {navy.length > 0 && (
-        <>
-          <h2>Arms supply</h2>
-          <Meter value={w.navy.supply} label={`${Math.round(w.navy.supply * 100)}%`} hue={WARE_COLOR.arms} />
-          <p class="dim">{w.navy.supply > 0.7 ? 'Magazines are full.' : 'Running dry. They draw arms from your own stations: make some in a foundry, or a bastion’s store.'} Pay is {num(pay)} credits a minute.</p>
-          {w.navy.wings.map((x) => <WingCard key={x.id} {...ctx} wing={x} />)}
-          <p class="dim">To move a wing, select a system and send it there.</p>
-        </>
-      )}
-      {docks.map((s) => <div key={s.id}><p class="dock">{s.name}</p><Slip {...ctx} station={s} /></div>)}
-      {w.hive.awake && (
-        <>
-          <h2 style={{ color: FACTIONS.swarm.color }}>The Swarm</h2>
-          <p>{w.stations.some((s) => s.owner === 'swarm') ? `${warshipsOf(w, 'swarm').length} hulls seen, ${heldBy(w, 'swarm').length} systems dark. It keeps coming while a nest is left. Stations it overruns go dark, but they survive.${w.hive.pact ? ' The four powers have a truce until it is beaten back.' : ''}` : 'Its nests are ash. The last of it is starving.'}</p>
-        </>
-      )}
-    </>
-  );
-}
-
 /* ---------- endings ---------- */
 
 function Endings(ctx: Ctx) {
   const { game } = ctx;
   const w = game.world;
   const site = cmd.crownSite(w);
+  const way = has(w, 'crown') ? null : routeTo(w, 'crown');
   const friends = POWERS.filter((p) => w.powers[p].standing >= TUNING.friendAt).length;
   const held = heldBy(w, 'player').length;
   const nests = w.stations.filter((s) => s.owner === 'swarm').length;
@@ -317,14 +259,15 @@ function Endings(ctx: Ctx) {
           : w.crown >= TUNING.crown.length ? <p class="call">Hollow Star is alight.</p> : (
             <>
               <Checks items={needs} />
+              {!has(w, 'crown') && <p class="dim"><StarLink game={game} id="crown" label="Show the star" />{way && `, ${count(way.length, 'star')} and ${num(way.reduce((n, id) => n + starCost(w, id), 0))} insight away`}.</p>}
               <Buy game={game} label="Raise the Crown" detail="Then deliver goods for three rings" cost={TUNING.crownCredits} no={needs.find(([, ok]) => !ok)?.[0] ?? null} run={() => cmd.raiseCrown(w)} />
             </>
           )}
       </article>
       <article class="ending">
         <h2>The Concord{won('concord')}</h2>
-        <p>Four powers that count you a friend, and no war anywhere for {TUNING.concordMinutes} minutes.</p>
-        <Checks items={[[`${friends} of 4 count you a friend (standing ${TUNING.friendAt})`, friends === 4], [w.peaceSince === null ? (w.hive.pact ? 'A truce against the Swarm does not count' : 'Somebody is at war') : `${Math.floor(concordMinutes(w))} of ${TUNING.concordMinutes} minutes of peace`, concordMinutes(w) >= TUNING.concordMinutes]]} />
+        <p>Four powers that count you a friend, and no war anywhere for {peaceNeeded(w)} minutes.</p>
+        <Checks items={[[`${friends} of 4 count you a friend (standing ${TUNING.friendAt})`, friends === 4], [w.peaceSince === null ? (w.hive.pact ? 'A truce against the Swarm does not count' : 'Somebody is at war') : `${Math.floor(concordMinutes(w))} of ${peaceNeeded(w)} minutes of peace`, concordMinutes(w) >= TUNING.concordMinutes]]} />
       </article>
       <article class="ending">
         <h2>Dominion{won('dominion')}</h2>

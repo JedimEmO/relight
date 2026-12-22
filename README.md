@@ -23,15 +23,15 @@ Drag to pan, scroll to zoom, click things. Everything that can be selected light
 | `1` to `6` | Opens a panel. More of them appear as the company grows. |
 | `M`, `H` | The whole map, and the home port. |
 | `C` | Hides the panels and lets the camera pick its own shots. Any key or click ends it. |
-| `T` | Time controls, for testing. |
+| `Space` | Pauses, and carries on at the speed we had. |
+| `T` | Jumps ahead, by as much as we ask for. |
 | `Esc` | Closes whatever is open. |
 
 When we come back after more than two minutes, the game asks whether to live through the missed time or carry on from where we left.
 Catching up covers a day at most, and can be stopped halfway.
 
-The time controls pause the game, run it at up to 60 times the normal speed, or jump forward by up to a day.
-They are there under `npm run dev`; a built game only shows them with `?time` in the address.
-`?speed=8` starts at eight times the speed.
+The buttons under our credits pause the game, run it at up to 60 times the normal speed, or jump forward by up to a day.
+`?speed=8` in the address starts at eight times the speed.
 
 ## What is in the galaxy
 
@@ -54,12 +54,40 @@ We hire somebody to run it and post ships there; the manager finds work for them
 learns from everything the station makes and moves, and asks us to choose what to be good at next.
 Each module can be improved twice. The second time, it picks a speciality and keeps it.
 
+Running thirty stations should not take more clicks than running three.
+We order any number of ships at once and say what they are for, so they start work the moment they leave the yard.
+The Company panel opens a table of every ship and one of every station.
+Rules set there hold for all stations: how many workers to keep, whether to hire managers, and whether people choose their own lessons.
+
 A rival company does the same on the same markets, and can be bought out once we can afford it.
 Pirates take cargo, never ships. We can pay them, join them or burn them out.
 
 After about three and a half hours, or as soon as somebody lights an outer gate, the Swarm comes through.
 It takes systems and darkens the stations in them, but never destroys them.
 When it holds too much, the four powers stop fighting each other and turn on it together.
+
+## Research
+
+Research is a chart of 240 stars in eight constellations, and each origin starts at a different one.
+We can learn any star next to one that is lit, or pick a far one and let the plan light the road there.
+A long game lights about half of them.
+
+Forty of the stars are a choice between two things, and the other one is gone for good.
+Sixteen keystones near the rim change a rule at a price, and each closes the one opposite.
+Some stars are only taught by a power that trusts us.
+
+Insight comes from charting, from selling a good somewhere for the first time, from contracts and battles,
+and from observatories and laboratories. Every star makes the next one a little dearer.
+
+## War
+
+The Fleet panel has a map of its own. We say what a wing should consist of, and the drydocks build it and replace what is lost.
+Six classes of warship each have something they are made for, so a wing of one kind is easy to beat.
+Pick a system on the map to see who is there, and how each wing would do against them.
+
+Taking systems by force has a cost. After the third, the powers start writing to each other.
+After the fifth, everyone who does not trust us joins a league, and leaves it only by signing a peace.
+Systems signed over in a peace do not count.
 
 ## Ways to play
 
@@ -72,7 +100,7 @@ What we do after that decides which parts of the game matter:
 | Part | What it is |
 | --- | --- |
 | Colonies | People move to systems we hold, if they are fed. A settlement picks something to be good at, a town wants a governor, and a city can raise one great work. |
-| Wings | Up to four, each with a commander and an order: guard, escort, blockade or raid. |
+| Wings | Four at first, each with a commander, a stance and an order: guard, answer alarms, escort, raid, blockade, or a whole campaign. |
 | Rulers | Each power has one, with a temper and something they want right now. Deliver it and they owe us a favour. |
 | Treaties | Supply deals, open ports, embargoes and defence pacts. |
 | War | A power that is raided, blockaded and beaten wears down until it signs our peace. We ask for money or a system. |

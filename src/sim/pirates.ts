@@ -1,11 +1,11 @@
 import { WARES, isWarship } from './data';
 import { hostile, isPower, openChart, shiftStanding } from './economy';
 import { report } from './events';
-import { spoils, wingOf } from './fleets';
+import { train, spoils, wingOf } from './fleets';
 import { defOf, hops, nameOf, sectorIds } from './nav';
 import { between, pick, random } from './rng';
 import { advance, dropJob, flyTo } from './ships';
-import { has } from './tech';
+import { has, lore, spared } from './stars';
 import type { SectorId, Ship, Signal, Station, World } from './types';
 import { freeSlot, makeShip, makeStation } from './world';
 
@@ -34,7 +34,7 @@ export function board(w: World, prey: Ship, by: 'pirate' | 'player', signals: Si
   dropJob(w, prey);
   prey.cargo = null;
   if (prey.owner === 'player') {
-    const owed = Math.min(w.credits, cost);
+    const owed = has(w, 'insurance') ? 0 : Math.min(w.credits, cost);
     w.credits -= owed;
     w.stats.goodsCost += owed;
     report(w, signals, 'danger', `Pirates boarded ${prey.name} in ${nameOf(w, prey.sector)} and took ${qty} ${WARES[ware].name.toLowerCase()}.${owed >= 1 ? ` You still owe ${Math.round(owed).toLocaleString('en')} for it.` : ''}`, prey.sector);
@@ -53,6 +53,8 @@ function chase(ship: Ship, prey: Ship, speed: number): boolean {
   return false;
 }
 const nearest = (ship: Ship, list: Ship[]) => list.reduce<Ship | null>((best, s) => (!best || Math.hypot(s.x - ship.x, s.y - ship.y) < Math.hypot(best.x - ship.x, best.y - ship.y) ? s : best), null);
+/** The chance that a freighter of the player's gets away. */
+export const evasion = (w: World) => Math.min(0.9, lore(w, 'evade'));
 const laden = (s: Ship) => s.cargo !== null && !s.jump && s.phase !== 'repair';
 
 /** A wing on a raid goes for whoever flies the flag over the system. True while it is busy. */
@@ -64,16 +66,16 @@ export function raid(w: World, ship: Ship, traffic: Ship[] | undefined, signals:
   if (!prey) return false;
   if (!chase(ship, prey, 13)) return true;
   const { ware, qty } = board(w, prey, 'player', signals);
-  const value = WARES[ware].base * qty * (w.pirates.terms === 'kin' ? 0.9 : 0.55) * spoils(wing.commander) * (w.origin === 'privateer' ? 1.33 : 1);
+  const value = WARES[ware].base * qty * (w.pirates.terms === 'kin' ? 1.1 : 0.75) * spoils(wing.commander) * (w.origin === 'privateer' ? 1.33 : 1) * (1 + lore(w, 'prize'));
   w.credits += value;
   w.stats.revenue += value;
   w.stats.prizes++;
   wing.prizes++;
-  wing.commander.xp += 1;
-  wing.restUntil = w.tick + 40;
+  train(w, wing.commander, 1);
+  wing.restUntil = w.tick + Math.round(40 * spared(w, 'raidpace'));
   const power = w.powers[owner];
-  power.strain += 1.5;
-  if (!power.feud) shiftStanding(w, owner, -2.5);
+  power.strain += 1.5 * (1 + lore(w, 'strain'));
+  if (!power.feud) shiftStanding(w, owner, -2.5 * spared(w, 'soft'));
   // Their enemies read the news as well.
   for (const r of w.relations) if (r.war && (r.a === owner || r.b === owner)) shiftStanding(w, r.a === owner ? r.b : r.a, 0.6);
   signals.push({ type: 'income', x: ship.x, y: ship.y, amount: value, ship: ship.id });
@@ -118,7 +120,7 @@ export function prowl(w: World, ship: Ship, here: Ship[], traffic: Ship[] | unde
     return false;
   }
   if (!chase(ship, prey, 14)) return false;
-  if ((prey.owner === 'player' && has(w, 'quiet') && random(w) < 0.5) || (prey.fit === 'shielded' && random(w) < 0.75)) {
+  if ((prey.owner === 'player' && (has(w, 'ghosts') || random(w) < evasion(w))) || (prey.fit === 'shielded' && random(w) < 0.75)) {
     ship.timer = 30;
     return false;
   }

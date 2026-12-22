@@ -59,9 +59,17 @@ export class Game {
   preview: { ship: number; from: number; to: number } | null = null;
   away: Away | null = null;
   speed = Number(new URLSearchParams(location.search).get('speed')) || 1;
-  /** Speed and jumps are for testing, so a published game only has them with `?time` in the address. */
-  readonly timed = import.meta.env.DEV || new URLSearchParams(location.search).has('time');
+  /** The form for jumping ahead. */
   timeOpen = false;
+  /** What a pause was at before, for the way back. */
+  private pace = 1;
+  /** The star the research chart is asked about. */
+  star: string | null = null;
+  /** The wing on top in the war room, and the system it is looking at. */
+  wing: number | null = null;
+  target: SectorId | null = null;
+  /** The table of every ship or station, beside the company panel. */
+  roll: 'ships' | 'stations' | null = null;
   /** 0..1 between the last tick and the next. */
   phase = 0;
   /** Things that happened because of a button, shown with the next tick. */
@@ -83,6 +91,24 @@ export class Game {
     document.addEventListener('visibilitychange', () => document.hidden && keep());
   }
 
+  /** Research and the fleet each have a chart of their own, over the map. */
+  get covered(): boolean { return (this.panel === 'research' || this.panel === 'navy') && !!this.world.origin && !this.away && !this.won && !this.watching; }
+
+  /** Opens the research chart at one star. */
+  showStar(id: string): void {
+    this.panel = 'research';
+    this.selection = this.page = this.ware = null;
+    this.star = id;
+    this.changed();
+  }
+  setSpeed(n: number): void {
+    if (n) this.pace = n;
+    this.speed = n;
+    this.changed();
+  }
+  /** Stops the clock, or lets it run on as fast as before. */
+  pause(): void { this.setSpeed(this.speed ? 0 : this.pace); }
+
   tick(fn: Listener): void { this.onTick.push(fn); }
   watch(fn: () => void): void { this.onChange.push(fn); }
   changed(): void { for (const fn of this.onChange) fn(); }
@@ -90,6 +116,9 @@ export class Game {
   open(panel: PanelId | null): void {
     this.panel = this.panel === panel ? null : panel;
     if (this.panel !== 'economy') this.ware = this.page = null;
+    this.roll = null;
+    // The charts take the whole window, so nothing on the map can stay picked.
+    if (this.covered) this.selection = null;
     // A phone has room for one sheet.
     if (this.panel && window.innerWidth <= 720) this.selection = null;
     this.changed();
@@ -106,6 +135,8 @@ export class Game {
 
   select(s: Selection): void {
     if (s && window.innerWidth <= TIGHT) this.page = this.ware = null;
+    if (s && window.innerWidth <= TIGHT) this.roll = null;
+    if (s && this.covered) this.panel = null;
     this.selection = s;
     this.preview = null;
     this.changed();

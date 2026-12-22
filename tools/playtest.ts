@@ -65,6 +65,20 @@ try {
       await page.locator('.answers .act:not([disabled])').last().click();
       continue;
     }
+    if (/first star/.test(g)) {
+      await page.click('button.goal').catch(() => {});
+      await page.waitForTimeout(700);
+      await shot('research');
+      await page.click('.research .chip:has-text("Within reach")');
+      await page.click('.research .hits button >> nth=0');
+      say(`       star: ${await page.locator('.star-card h1').innerText()}`);
+      await page.locator('.star-card .act').first().click();
+      await page.waitForTimeout(500);
+      await shot('star');
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Escape');
+      continue;
+    }
     // Do what the game asks, using the control it lights up.
     if (await page.locator('button.goal').count()) await page.click('button.goal').catch(() => {});
     await page.waitForTimeout(120);
@@ -86,14 +100,15 @@ try {
   const before = await page.evaluate(() => {
     const { game } = window.relight;
     game.save();
-    const raw = JSON.parse(localStorage.getItem('relight.galaxy')!);
+    const raw = JSON.parse(localStorage.getItem('relight.stars')!);
     game.save = () => {};
     raw.savedAt -= 3 * 3600 * 1000;
-    localStorage.setItem('relight.galaxy', JSON.stringify(raw));
+    localStorage.setItem('relight.stars', JSON.stringify(raw));
     return { tick: raw.world.tick as number, trips: raw.world.stats.trips as number };
   });
   await page.goto(url);
   await page.waitForSelector('.away');
+  await page.click('.away .act:has-text("Catch up")');
   await page.waitForTimeout(1500);
   await shot('away-running');
   const start = Date.now();

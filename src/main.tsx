@@ -50,11 +50,11 @@ for (const type of ['pointerdown', 'keydown', 'wheel'] as const) {
 }
 
 game.tick((signals, quiet) => {
-  stage.react(game.world, signals, quiet);
+  stage.react(game.world, signals, quiet || game.covered);
   if (quiet) return;
   sound.play(signals);
   // Hidden labels never finish their animation, so they would pile up.
-  if (director.active) return;
+  if (director.active || game.covered) return;
   for (const s of signals) if (s.type === 'income') labels.float(s.x, s.y, s.amount);
 });
 
@@ -129,9 +129,12 @@ canvas.addEventListener('wheel', (e) => {
 }, { passive: false });
 window.addEventListener('keydown', (e) => {
   // Digits typed into a field are not shortcuts.
-  if (e.target instanceof HTMLInputElement && e.target.type === 'number') return;
+  if (e.target instanceof HTMLInputElement && e.target.type !== 'checkbox') return;
+  if (e.target instanceof HTMLSelectElement) return;
   if (e.key === 'Escape') {
     if (game.storyOpen) game.storyOpen = false;
+    else if (game.covered && (game.star || game.target)) game.star = game.target = null;
+    else if (game.roll && !game.selection) game.roll = null;
     else if (!game.selection) {
       if (game.page) game.read(null);
       else game.panel = null;
@@ -145,13 +148,23 @@ window.addEventListener('keydown', (e) => {
   const go = by[e.key];
   if (go) rig.look(rig.toX + go[0], rig.toZ + go[1]);
   if (go) stage.steeredAt = performance.now();
-  if (e.key === 'c') watch(true);
-  if (e.key === 't' && game.timed && game.world.origin) {
+  if (e.key === 'c') {
+    if (game.covered) game.open(null);
+    watch(true);
+  }
+  if (e.key === ' ' && !(e.target instanceof HTMLButtonElement) && game.world.origin) {
+    e.preventDefault();
+    game.pause();
+  }
+  if (e.key === 't' && game.world.origin) {
     game.timeOpen = !game.timeOpen;
     game.changed();
   }
-  if (e.key === 'm') stage.whole();
-  if (e.key === 'h') rig.look(0, -114, 440);
+  if (e.key === 'm' || e.key === 'h') {
+    if (game.covered) game.open(null);
+    if (e.key === 'm') stage.whole();
+    else rig.look(0, -114, 440);
+  }
   const panel = unlocked(game.world)[Number(e.key) - 1];
   if (panel) game.open(panel);
 });
@@ -221,7 +234,7 @@ function frame(now: number): void {
   stage.chosen = game.selection?.kind === 'sector' ? game.selection.id : null;
   // Keep the middle of the map in the middle of what the panels leave free.
   const wide = innerWidth > 1000 && !game.away && game.world.origin;
-  stage.rig.toAside = wide ? ((game.page ? 1080 : game.panel ? 444 : 104) - (game.selection ? 348 : 0)) / 2 : game.away && innerWidth > 1000 ? 210 : 0;
+  stage.rig.toAside = wide ? ((game.page || game.roll ? 1190 : game.panel ? 444 : 104) - (game.selection || (game.covered && game.star) ? 348 : 0)) / 2 : game.away && innerWidth > 1000 ? 210 : 0;
   stage.rig.lift = innerWidth > 720 ? 26 : 60;
   if (director.active) {
     stage.rig.toAside = stage.rig.lift = 0;
@@ -230,10 +243,12 @@ function frame(now: number): void {
       game.changed();
     }
   }
-  stage.draw(game.world, dt, game.phase);
+  document.body.classList.toggle('covered', game.covered);
+  // Nobody sees the map under a chart, so nobody has to draw it.
+  if (!game.covered) stage.draw(game.world, dt, game.phase);
   sound.tension(battleNear());
-  if (!director.active && game.world.origin) labels.update();
-  card.update();
+  if (!director.active && !game.covered && game.world.origin) labels.update();
+  if (!game.covered) card.update();
   requestAnimationFrame(frame);
 }
 

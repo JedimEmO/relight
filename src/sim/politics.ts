@@ -1,10 +1,11 @@
 import { DIG, FACTIONS, POWERS, TEMPER, TUNING, WARES, WARE_IDS } from './data';
 import { mark, spend } from './books';
-import { atWar, buys, fillOf, hostileTo, isPower, isSite, overrun, refresh, warsOf } from './economy';
+import { atWar, buys, fillOf, hostileTo, isPower, isSite, overrun, refresh, shiftStanding, trustedBy, warsOf } from './economy';
 import { report } from './events';
 import { defOf, nameOf } from './nav';
 import { pick, random } from './rng';
 import { TEMPERS } from './rulers';
+import { lore, spared, has } from './stars';
 import type { PowerId, RawId, Signal, World } from './types';
 import { heldBy } from './war';
 import { freeSlot, makeStation, yardOf } from './world';
@@ -33,9 +34,40 @@ function alarm(w: World, signals: Signal[]): void {
   }
 }
 
+/** Systems taken by force before the powers start to talk, and before they act on it. */
+export const LEAGUE = [3, 5] as const;
+export const seized = (w: World) => w.seized.filter((id) => w.sectors[id]!.owner === 'player').length;
+export const inLeague = (w: World) => (w.league === 2 ? POWERS.filter((p) => w.powers[p].feud) : []);
+
+/** Somebody who takes system after system is everyone's problem. Only powers that trust the player stay out of it. */
+function league(w: World, signals: Signal[]): void {
+  const n = seized(w);
+  if (w.league === 0 && n >= LEAGUE[0]) {
+    w.league = 1;
+    report(w, signals, 'danger', `You hold ${n} systems that used to be somebody’s. The other powers have started writing to each other. Those who trust you will stay out of it.`);
+  }
+  if (w.league !== 1 || n < LEAGUE[1] || w.hive.pact) return;
+  const members = POWERS.filter((p) => w.powers[p].feud || !trustedBy(w, p));
+  if (members.length < 2) return;
+  w.league = 2;
+  for (const p of members) {
+    const power = w.powers[p];
+    if (!power.feud) {
+      power.feud = true;
+      shiftStanding(w, p, -60);
+    }
+    power.fleet.restUntil = Math.min(power.fleet.restUntil, w.tick + 240);
+  }
+  for (const r of w.relations) if (members.includes(r.a) && members.includes(r.b)) Object.assign(r, { war: false, heat: 20, since: w.tick });
+  report(w, signals, 'war', `${members.length} powers are in league against you: the ${members.map((p) => FACTIONS[p].short).join(', the ')}. Each will leave it when it signs your peace, or when you buy one.`);
+  mark(w, 'war', 'The powers formed a league against you.');
+}
+
 function relations(w: World, signals: Signal[]): void {
   if (w.hive.pact) return;
+  const allies = inLeague(w);
   for (const r of w.relations) {
+    if (allies.includes(r.a) && allies.includes(r.b)) continue;
     if (r.war) {
       r.heat -= 1.1 + (w.hive.awake ? 0.6 : 0);
       if (r.heat > 0) continue;
@@ -58,7 +90,7 @@ function relations(w: World, signals: Signal[]): void {
       }
     } else {
       // With the Swarm loose, old quarrels cool.
-      r.heat += (w.hive.awake ? 0.25 : 0.75) * random(w) * 2 * TEMPER[r.a] * TEMPER[r.b] * TEMPERS[w.powers[r.a].ruler.temper].heat * TEMPERS[w.powers[r.b].ruler.temper].heat * (w.quirks.includes('grudge') ? 1.4 : 1);
+      r.heat += (w.hive.awake ? 0.25 : 0.75) * random(w) * 2 * TEMPER[r.a] * TEMPER[r.b] * TEMPERS[w.powers[r.a].ruler.temper].heat * TEMPERS[w.powers[r.b].ruler.temper].heat * (w.quirks.includes('grudge') ? 1.4 : 1) * spared(w, 'calm');
       r.heat = Math.max(0, r.heat);
       if (r.heat < 100) continue;
       r.heat = 100;
@@ -110,8 +142,8 @@ function contracts(w: World, signals: Signal[]): void {
   const { base, tier, name } = WARES[ware];
   const size = [0, 80, 60, 30][tier]! * (w.tick > 7200 ? 2 : 1);
   const need = Math.min(size, Math.floor(s.cap[ware] / 10) * 10);
-  const reward = Math.round((need * base * 0.9 + 400) / 50) * 50;
-  w.contracts.push({ id: w.nextId++, station: s.id, ware, need, got: 0, theirs: 0, reward, insight: 1 + tier, expires: w.tick + 1500 });
+  const reward = Math.round(((need * base * 0.9 + 400) * Math.max(0.2, 1 + lore(w, 'contract'))) / 50) * 50;
+  w.contracts.push({ id: w.nextId++, station: s.id, ware, need, got: 0, theirs: 0, reward, insight: 1 + tier + lore(w, 'lore'), expires: w.tick + 1500 });
   report(w, signals, 'trade', `${s.name} in ${nameOf(w, s.sector)} is short of ${name.toLowerCase()} and will pay a bonus for ${need}.`, s.sector);
 }
 
@@ -120,6 +152,7 @@ export const allAtPeace = (w: World) => w.relations.every((r) => !r.war);
 /** Once a minute. */
 export function stepPolitics(w: World, signals: Signal[]): void {
   alarm(w, signals);
+  league(w, signals);
   relations(w, signals);
   settleSpace(w, signals);
   contracts(w, signals);
@@ -128,11 +161,12 @@ export function stepPolitics(w: World, signals: Signal[]): void {
     if (power.standing < 0 && !power.feud) power.standing = Math.min(0, power.standing + 0.4);
     // Friends forget, slowly.
     else if (power.standing > TUNING.trustedAt) power.standing -= 0.08;
+    if (has(w, 'darkpact')) shiftStanding(w, p, -0.15);
     // Court, clerks and pensions. Hoards shrink, so treasuries stay worth fighting over.
     power.treasury -= Math.max(0, power.treasury - 25000) * 0.03;
     // A war with the player wears on, faster with the shops shut.
     const was = power.strain;
-    power.strain = Math.max(0, power.strain + w.blockades.filter((id) => w.sectors[id]!.owner === p).length * 3.5
+    power.strain = Math.max(0, power.strain + w.blockades.filter((id) => w.sectors[id]!.owner === p).length * 3.5 * (1 + lore(w, 'strain'))
       // A court with nothing left but its palace thinks about it hard.
       + (hostileTo(w, p) && heldBy(w, p).length <= 1 ? 5 : 0) - (hostileTo(w, p) ? 0.5 : 2));
     if (hostileTo(w, p) && was < 100 && power.strain >= 100) report(w, signals, 'peace', `The ${FACTIONS[p].short} have had enough. They are asking what peace would cost.`);

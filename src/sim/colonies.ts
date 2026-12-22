@@ -3,6 +3,7 @@ import { had } from './data';
 import { report } from './events';
 import { nameOf } from './nav';
 import { pick } from './rng';
+import { has, lore } from './stars';
 import type { Colony, FocusId, Governor, SectorId, Signal, TraitId, World } from './types';
 
 /**
@@ -71,10 +72,10 @@ export function boon(w: World, id: SectorId, what: Effect): number {
   const c = colonyAt(w, id);
   if (!c) return 0;
   const focus = what === 'tax' ? 'market' : what;
-  let sum = c.focus === focus ? rankOf(c.people) * FOCUS[c.focus].step : 0;
+  let sum = c.focus === focus ? rankOf(c.people) * FOCUS[c.focus].step * (1 + lore(w, 'focus')) : 0;
   // Great works reach everywhere, apart from the library, which counts once.
   if (what !== 'growth' && what !== 'archive' && hasWork(w, focus as FocusId)) sum += { tax: 0.5, works: 0.12, yards: 1, stronghold: 1 }[what];
-  if (c.governor) sum += (TRAITS[c.governor.gift].does[what] ?? 0) + (TRAITS[c.governor.flaw].does[what] ?? 0);
+  if (c.governor) sum += (TRAITS[c.governor.gift].does[what] ?? 0) + (TRAITS[c.governor.flaw].does[what] ?? 0) * (has(w, 'discretion') ? 0.5 : 1);
   return sum;
 }
 
@@ -86,7 +87,7 @@ function homes(w: World, id: SectorId): { all: number; lit: number; joy: number;
     for (const m of s.modules) {
       if (m.id !== 'habitat') continue;
       all++;
-      room += PER_HABITAT * (1 + 0.25 * (m.mark ?? 0)) * (m.spec === 'terraces' ? 1.6 : 1);
+      room += PER_HABITAT * (1 + 0.25 * (m.mark ?? 0)) * (m.spec === 'terraces' ? 1.6 : 1) * (1 + lore(w, 'room'));
       if (!m.running) continue;
       lit++;
       if (had(m, 'luxuries')) joy++;
@@ -97,7 +98,7 @@ function homes(w: World, id: SectorId): { all: number; lit: number; joy: number;
 }
 export const roomAt = (w: World, id: SectorId): number => homes(w, id).room;
 /** Credits a minute. */
-export const taxOf = (w: World, id: SectorId): number => (colonyAt(w, id)?.people ?? 0) * 3 * (1 + 0.5 * (colonyAt(w, id)?.joy ?? 0)) * Math.max(0, 1 + boon(w, id, 'tax'));
+export const taxOf = (w: World, id: SectorId): number => (colonyAt(w, id)?.people ?? 0) * 3 * Math.max(0.2, 1 + 0.5 * (1 + lore(w, 'comfort')) * (colonyAt(w, id)?.joy ?? 0) + lore(w, 'tax') + boon(w, id, 'tax'));
 
 /** People living over a world, whoever they answer to. The map draws their lights. */
 export function peopleIn(w: World, id: SectorId): number {
@@ -136,12 +137,12 @@ export function stepColonies(w: World, signals: Signal[]): void {
     c.health += ((all ? health / all : 0) - c.health) * 0.2;
     const kind = w.stations.some((s) => s.sector === id && knows(s, 'kindly')) ? 1.3 : 1;
     if (c.fed < 0.45 || c.people > room) c.people = Math.max(1, c.people * 0.985);
-    else c.people = Math.min(room, c.people + Math.max(0.2, c.people * 0.03) * (1.05 - c.people / room) * c.fed * (1 + 0.6 * c.health) * Math.max(0.2, 1 + boon(w, id, 'growth')) * kind * (w.origin === 'steward' ? 1.4 : 1));
+    else c.people = Math.min(room, c.people + Math.max(0.2, c.people * 0.03) * (1.05 - c.people / room) * c.fed * (1 + 0.6 * c.health) * Math.max(0.2, 1 + boon(w, id, 'growth')) * Math.max(0.2, 1 + lore(w, 'grow')) * kind * (w.origin === 'steward' ? 1.4 : 1));
     const tax = taxOf(w, id);
     w.credits += tax;
     w.stats.revenue += tax;
     w.till.taxes += tax;
-    w.insight += Math.max(0, boon(w, id, 'archive'));
+    w.insight += Math.max(0, boon(w, id, 'archive')) + 0.1 * lore(w, 'land');
     const now = rankOf(c.people);
     if (now > before) {
       signals.push({ type: 'grown', sector: id, rank: now });

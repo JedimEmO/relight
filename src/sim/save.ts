@@ -2,8 +2,8 @@ import { rebuildReservations } from './ships';
 import type { World } from './types';
 import { SAVE_VERSION } from './world';
 
-// Earlier worlds are under `relight.save` and `relight.galaxy`. They have another shape, so they are left alone.
-const KEY = 'relight.goods';
+// Earlier worlds are under `relight.save`, `relight.galaxy` and `relight.goods`. They have another shape, so they are left alone.
+const KEY = 'relight.stars';
 
 export interface Save { savedAt: number; world: World }
 
@@ -13,8 +13,6 @@ export function unpack(text: string): Save | null {
   try {
     const save = JSON.parse(text) as Save;
     if (save.world?.version !== SAVE_VERSION || !Number.isFinite(save.savedAt)) return null;
-    // Games from before stations had managers.
-    save.world.hands ??= [];
     rebuildReservations(save.world);
     return save;
   } catch {

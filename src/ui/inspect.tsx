@@ -2,17 +2,21 @@ import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import * as cmd from '../sim/commands';
 import { ColonySection } from './colony';
-import { berthsOf, bossOf, offerFor, workersOf, POLICIES } from '../sim/crew';
+import { bossOf, offerFor } from '../sim/crew';
+import { STARS } from '../sim/stars';
 import { Crew, Expand, ModuleRow, buildTitle } from './crew';
+import { jobsFor } from './jobs';
+import { Slips } from './war';
 import { HavenCard, SendWings, WingPicker } from './wings';
-import { CIVIL, EXTRAS, FACTIONS, FITS, MODULES, SHIP_STATS, SIZES, TUNING, WARES, WARE_IDS, WARSHIP_COST, had, hullOf, isWarship } from '../sim/data';
-import { askPrice, available, bidPrice, buys, findDeals, hostileTo, isPower, queueNeed, room, sells, type Deal } from '../sim/economy';
-import { defOf, nameOf } from '../sim/nav';
+import { CIVIL, EXTRAS, FACTIONS, FITS, MODULES, SHIP_STATS, SIZES, TUNING, WARES, WARE_IDS, WARSHIP_COST, WARSHIP_IDS, had, hullOf, isWarship } from '../sim/data';
+import { askPrice, available, bidPrice, buys, findDeals, hostileTo, isPower, openChart, queueNeed, room, sells, type Deal } from '../sim/economy';
+import { defOf, hops, nameOf } from '../sim/nav';
 import { scarcest } from '../sim/rival';
 import { stationById } from '../sim/ships';
 import { has, holdOf, slotsOf } from '../sim/tech';
-import { hasYard } from '../sim/yards';
-import type { CivilKind, ModuleId, PilotOrder, PowerId, RawId, SectorId, Ship, Station, WareId } from '../sim/types';
+import { mayBuild } from '../sim/fleets';
+import { docksOf, hasYard, warshipPrice } from '../sim/yards';
+import type { CivilKind, ModuleId, RawId, SectorId, Ship, Station, WareId } from '../sim/types';
 import { Buy, clock, doing, Goods, heldLine, hueOf, list, Meter, mood, moduleNames, num, ProjectList, visit, type Ctx } from './bits';
 import { GATE } from './goal';
 import { WARE_COLOR, WareIcon } from './icons';
@@ -134,7 +138,7 @@ function ShipCard(ctx: Ctx & { ship: Ship; beckon?: string }) {
             {boss ? `Goes where ${boss.manager?.name ?? boss.name} says.` : `Flies up to ${1 + pilot.level + (has(w, 'ledgers') ? 1 : 0)} jumps for a deal.`}
             {TUNING.pilotLevels[pilot.level] !== undefined && ` ${TUNING.pilotLevels[pilot.level]! - pilot.xp} more deliveries to learn a longer route.`}
           </p>
-          <Orders ctx={ctx} ship={ship} order={pilot.order} />
+          <Orders ctx={ctx} ship={ship} />
         </>
       ) : w.stats.trips > 0 && (
         <>
@@ -148,28 +152,14 @@ function ShipCard(ctx: Ctx & { ship: Ship; beckon?: string }) {
   );
 }
 
-function Orders({ ctx: { game, sound }, ship, order }: { ctx: Ctx; ship: Ship; order: PilotOrder }) {
+function Orders({ ctx: { game, sound }, ship }: { ctx: Ctx; ship: Ship }) {
   const w = game.world;
-  const met = (Object.keys(w.powers) as PowerId[]).filter((p) => Object.values(w.sectors).some((s) => s.discovered && s.owner === p));
-  // A post is an order like any other, only that somebody else thinks it through.
-  const posts = cmd.playerStations(w).filter((s) => s.manager && (ship.post === s.id || workersOf(w, s).length < berthsOf(s)));
-  const choices: [PilotOrder, string, string, boolean][] = [
-    ['free', 'Any profit', 'Takes the best deal in range.', false],
-    ['contracts', 'Contracts first', 'Fills any contract in range that can still be met. Otherwise takes the best deal.', false],
-    ['supply', 'My stations', 'Hauls to and from your own stations and building sites.', false],
-    ...met.map((p) => [`sell:${p}`, `Supply the ${FACTIONS[p].short}`, 'Sells only to them. Keeps them fed, armed and grateful.', hostileTo(w, p)] as [PilotOrder, string, string, boolean]),
-  ];
+  const now = ship.post ?? ship.pilot!.order;
   return (
     <div class="orders" role="radiogroup" aria-label="Orders">
-      {posts.map((s) => (
-        <button key={s.id} role="radio" aria-checked={ship.post === s.id} class={ship.post === s.id ? 'order on' : 'order'} onClick={() => { sound.click(); cmd.postShip(w, ship.id, s.id); game.changed(); }}>
-          <b>Work for {s.name}</b><small>{s.manager!.name} finds the jobs. {POLICIES[s.policy ?? 'even'].name}.</small>
-        </button>
-      ))}
-      {choices.map(([id, label, about, shut]) => (
-        <button key={id} role="radio" aria-checked={ship.post === undefined && order === id} disabled={shut} class={ship.post === undefined && order === id ? 'order on' : 'order'}
-          onClick={() => { sound.click(); cmd.postShip(w, ship.id, null); cmd.setOrder(w, ship.id, id); game.changed(); }}>
-          <b>{label}</b><small>{shut ? 'They will not trade with you.' : about}</small>
+      {jobsFor(w).filter((j) => typeof j.to !== 'number' || !j.no || now === j.to).map((j) => (
+        <button key={j.key} role="radio" aria-checked={now === j.to} disabled={!!j.no && now !== j.to} class={now === j.to ? 'order on' : 'order'} onClick={() => { sound.click(); cmd.assign(w, [ship.id], j.to); game.changed(); }}>
+          <b>{j.label}</b><small>{(now !== j.to && j.no) || j.about}</small>
         </button>
       ))}
     </div>
@@ -287,18 +277,24 @@ function StationCard(ctx: Ctx & { station: Station; beckon?: string }) {
   );
 }
 
-export function Slip({ game, station: s }: Ctx & { station: Station }) {
+/** Warships from this drydock. What a wing should have in all is set in the war room. */
+function Slip(ctx: Ctx & { station: Station }) {
+  const { game, sound, station: s } = ctx;
   const w = game.world;
-  const queue = s.queue.filter((o) => isWarship(o.kind));
+  const [wing, pick] = useState(w.navy.wings[0]!.id);
+  const works = docksOf(w).includes(s);
   return (
     <>
-      <h2>Order a warship</h2>
-      {queue.length > 0 && <p class="dim">Next on the slip: {queue.map((o) => SHIP_STATS[o.kind].name.toLowerCase()).join(', ')}. Pilots ordered to “My stations” bring the goods.</p>}
+      <h2>Drydock</h2>
+      <Slips {...ctx} docks={[s]} />
+      {w.navy.wings.length > 1 && (
+        <div class="chips" role="radiogroup" aria-label="For which wing">{w.navy.wings.map((x) => <button key={x.id} role="radio" aria-checked={x.id === wing} class={x.id === wing ? 'chip on' : 'chip'} onClick={() => { sound.click(); pick(x.id); }}>{x.name}</button>)}</div>
+      )}
       <div class="picker">
-        {(['frigate', 'destroyer'] as const).map((k) => (
-          <Buy key={k} game={game} label={SHIP_STATS[k].name} cost={WARSHIP_COST[k].credits} detail={<Goods goods={WARSHIP_COST[k].goods} />}
-            no={k === 'destroyer' && !has(w, 'destroyers') ? 'Research destroyers first.' : queue.length >= 3 ? 'The slip is full.' : null} run={() => cmd.orderWarship(w, s.id, k)} />
+        {WARSHIP_IDS.filter((k) => !mayBuild(w, k)).map((k) => (
+          <Buy key={k} game={game} label={SHIP_STATS[k].name} cost={warshipPrice(w, k)} detail={<Goods goods={WARSHIP_COST[k].goods} />} no={works ? null : 'This drydock is not working.'} run={() => cmd.orderWarships(w, k, 1, wing, s.id)} />
         ))}
+        <button class="act" onClick={() => { sound.click(); game.wing = wing; game.open('navy'); }}><span>Set the strength of a wing<small>In Fleet. The drydocks then build what is missing by themselves.</small></span></button>
       </div>
     </>
   );
@@ -308,8 +304,8 @@ const GROUPS: [string, ModuleId[]][] = [
   ['Dig', ['mine', 'harvester', 'quarry', 'skimmer', 'lode']],
   ['Refine', ['smelter', 'refinery', 'farm', 'polymer', 'fab', 'lens']],
   ['Assemble', ['platers', 'machine', 'engine', 'emitter', 'foundry']],
-  ['People', ['habitat', 'atelier', 'clinic', 'observatory']],
-  ['Ships', ['civilyard', 'drydock', 'bastion', 'depot']],
+  ['People', ['habitat', 'atelier', 'clinic', 'observatory', 'laboratory', 'exchange']],
+  ['Ships', ['civilyard', 'drydock', 'academy', 'bastion', 'depot']],
 ];
 
 function ModulePicker({ game, sound, sector, base, works, run }: Ctx & { sector: SectorId; base: number; works?: Station; run: (id: ModuleId) => cmd.Refusal }) {
@@ -329,10 +325,11 @@ function ModulePicker({ game, sound, sector, base, works, run }: Ctx & { sector:
         ))}
       </div>
       <div class="picker" key={shown[0]}>
-        {shown[1].map((id) => (
-          <Buy key={id} game={game} label={MODULES[id].name} detail={<>{wanted.has(id) && <b class="wanted">In short supply. </b>}{MODULES[id].about} <Goods goods={cmd.siteGoods(id, base ? TUNING.stationAlloy : 0)} /> to build.</>}
+        {shown[1].filter((id) => !cmd.untaught(w, id)).map((id) => (
+          <Buy key={id} game={game} label={MODULES[id].name} detail={<>{wanted.has(id) && <b class="wanted">In short supply. </b>}{MODULES[id].about} <Goods goods={cmd.siteGoods(w, id, base ? TUNING.stationAlloy : 0)} /> to build.</>}
             cost={works ? cmd.workCost(w, works, cmd.moduleCost(w, id)) : cmd.placeCost(w, sector, base + cmd.moduleCost(w, id))} run={() => run(id)} />
         ))}
+        {shown[1].filter((id) => cmd.untaught(w, id)).map((id) => { const star = cmd.untaught(w, id)!; return <button key={id} class="act locked" title="Show the star on the research chart" onClick={() => { sound.click(); game.showStar(star); }}><span>{MODULES[id].name}<small>{MODULES[id].about}</small></span><em><small>Learn {STARS[star]!.name === MODULES[id].name ? 'it' : STARS[star]!.name.toLowerCase()}</small></em></button>; })}
       </div>
     </>
   );
@@ -343,9 +340,11 @@ function ModulePicker({ game, sound, sector, base, works, run }: Ctx & { sector:
 function UnchartedCard(ctx: Ctx & { id: SectorId }) {
   const { game, sound, stage, id } = ctx;
   const w = game.world;
-  const ships = cmd.playerShips(w).filter((s) => !s.pilot);
+  const ships = cmd.playerShips(w);
+  const chart = openChart(w);
+  const far = (s: Ship) => hops(w.galaxy, s.sector, id, chart)?.length ?? 99;
   const near = cmd.scoutable(w).includes(id);
-  const ready = !near ? [] : ships.filter((s) => (s.phase === 'idle' || s.phase === 'toSource') && !s.cargo);
+  const ready = !near ? [] : ships.filter((s) => (s.phase === 'idle' || s.phase === 'toSource') && !s.cargo).sort((a, b) => Number(!!a.pilot) - Number(!!b.pilot) || far(a) - far(b)).slice(0, 3);
   const going = ships.find((s) => s.phase === 'scouting');
   return (
     <>
@@ -355,13 +354,13 @@ function UnchartedCard(ctx: Ctx & { id: SectorId }) {
       <div class="picker spaced">
         {ready.map((s) => (
           <button key={s.id} class="act" onClick={() => { sound.click(); cmd.scout(w, s.id, id); const { at } = defOf(w, id); stage.rig.look(at.x, at.y, 460); game.changed(); }}>
-            <span>Send {s.name}<small>From {nameOf(w, s.sector)}</small></span>
+            <span>Send {s.name}<small>From {nameOf(w, s.sector)}{s.pilot && `. ${s.pilot.name} goes back to work afterwards`}</small></span>
           </button>
         ))}
       </div>
       {near && <SendWings {...ctx} id={id} note="They chart it, and meet whatever is there first." />}
       {!near && <p class="dim">No charted road leads there yet.</p>}
-      {near && !ready.length && <p class="dim">{ships.length ? 'Your ships without pilots are busy. Wait for one to finish its delivery.' : 'Only a ship without a pilot takes orders like this. Buy one, and leave the seat empty.'}</p>}
+      {near && !ready.length && <p class="dim">All your ships are busy. Wait for one to finish its delivery.</p>}
     </>
   );
 }
@@ -407,7 +406,7 @@ function SectorCard(ctx: Ctx & { id: SectorId; beckon?: string }) {
           <li key={l.id}><button class="row go" onClick={() => visit(ctx, { kind: 'gate', link: l.id, at: id })}><b style={{ color: '#ffc36b' }}>Dead gate</b><span class="dim">{cmd.gateSite(w, l.id) ? 'Being woken' : 'Nobody knows where it goes'}</span></button></li>
         ))}
       </ul>
-      {navy.length > 0 && <SendWings {...ctx} id={id} note={s.owner === null ? 'Holding it for a while makes it yours' : s.owner === 'player' ? 'To defend it' : hostileTo(w, s.owner) ? 'This means a fight' : 'A visit. Nobody will shoot.'} />}
+      {navy.length > 0 && <SendWings {...ctx} id={id} note={s.owner === null ? 'Holding it for a while makes it yours' : s.owner === 'player' ? 'To defend it' : hostileTo(w, s.owner) ? 'This means a fight' : 'A visit'} />}
       {(w.stats.trips >= 5 || stations.some((x) => x.owner === 'player')) && (
         <section class={beckon === 'build' ? 'beckon-box' : ''}>
           <h2>Build a station</h2>
