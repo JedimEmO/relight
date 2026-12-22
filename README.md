@@ -177,3 +177,7 @@ npm run textures -- ocean  # one of them
 ```
 
 Baking expects an ashlar checkout at `../../bevy-crates/ashlar`. Playing the game does not.
+
+## Licence
+
+Apache-2.0. The text is in `LICENSE`.
