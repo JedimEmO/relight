@@ -180,4 +180,4 @@ Baking expects an ashlar checkout at `../../bevy-crates/ashlar`. Playing the gam
 
 ## Licence
 
-Apache-2.0. The text is in `LICENSE`.
+MIT. The text is in `LICENSE`.
