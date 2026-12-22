@@ -9,6 +9,9 @@ Relight does not. Every price follows from how full a shelf is,
 so a good trade gets worse the more we use it, and growth means finding somewhere new.
 Every station also makes the company dearer to run, so a small one that is run well can keep up with a large one.
 
+Play it at [jedimemo.github.io/relight](https://jedimemo.github.io/relight/).
+The game is saved in the browser, so each browser has its own.
+
 ## Running it
 
 ```sh
