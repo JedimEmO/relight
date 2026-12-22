@@ -1,0 +1,28 @@
+{
+  "name": "relight",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "check": "tsc --noEmit",
+    "test": "vitest run",
+    "balance": "node --import tsx tools/balance.ts",
+    "textures": "cargo run --release --manifest-path tools/bake-textures/Cargo.toml -- public/textures"
+  },
+  "dependencies": {
+    "preact": "^11.3.0",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "playwright-core": "^1.66.1",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  }
+}
