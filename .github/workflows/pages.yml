@@ -49,6 +49,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - run: gh workflow run update-games.yml -R JedimEmO/mathiascodes-site
+      - run: gh workflow run update-games.yml --ref main -R JedimEmO/mathiascodes-site
         env:
           GH_TOKEN: ${{ secrets.SITE_ACTIONS_TOKEN }}
