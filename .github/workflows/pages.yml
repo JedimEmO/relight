@@ -23,6 +23,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: npm test
       - run: npm run build
       - uses: actions/upload-pages-artifact@v5
         with:
@@ -41,3 +42,13 @@ jobs:
     steps:
       - id: deploy
         uses: actions/deploy-pages@v5
+
+  # mathiascodes.com hosts the game too. This only tells it to look for a new version.
+  site:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: gh workflow run update-games.yml -R JedimEmO/mathiascodes-site
+        env:
+          GH_TOKEN: ${{ secrets.SITE_ACTIONS_TOKEN }}
