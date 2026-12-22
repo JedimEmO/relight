@@ -1,6 +1,6 @@
 import { spend, tallyOf } from './books';
 import { bossOf, knows, learn } from './crew';
-import { CIVIL, FACTIONS, SHIP_STATS, TUNING, WARES, hullOf, isWarship } from './data';
+import { CIVIL, FACTIONS, SHIP_STATS, TUNING, WARES, hullOf, isWarship, WARE_IDS } from './data';
 import {
   askPrice, bidPrice, chartFor, creditDelivery, emptyStock, findDeals, isPower, mayTrade, openChart, projectGap, purse, refresh, room, type Deal,
 } from './economy';
@@ -191,6 +191,7 @@ function unload(w: World, ship: Ship, signals: Signal[]): void {
       earned(w, job.ware, income);
       paid(w, job.ware, owed);
       w.stats.trips++;
+      if (income) firstSale(w, to, job.ware);
       w.stats.delivered[job.ware] += qty;
       ship.earned += income - owed;
       ship.trips++;
@@ -260,12 +261,21 @@ export function wreck(w: World, ship: Ship, signals: Signal[]): void {
   report(w, signals, 'danger', `${ship.name} was shot up in ${where}. ${fee ? `Towing and the lost cargo cost ${Math.round(fee)} cr.` : 'The insurance pays.'}`, port.sector);
 }
 
+/** The first time one of the player's ships sells a good somewhere, somebody writes down how it went. */
+export const FIRST_SALE = 1;
+function firstSale(w: World, s: Station, ware: WareId): void {
+  const [seen, bit] = [w.sold[s.id] ?? 0, 1 << WARE_IDS.indexOf(ware)];
+  if (seen & bit) return;
+  w.sold[s.id] = seen | bit;
+  w.insight += FIRST_SALE;
+}
+
 export function discover(w: World, ship: Ship, signals: Signal[]): void {
   const sector = w.sectors[ship.sector]!;
   if (sector.discovered) return;
   sector.discovered = true;
   const def = w.galaxy.sectors[sector.id]!;
-  const insight = Math.round((def.region === 'dark' || def.region === 'heart' ? 6 : 2) * (w.origin === 'keeper' ? 2 : 1) * (w.quirks.includes('ruins') ? 1.5 : 1) * (1 + lore(w, 'chart')));
+  const insight = Math.round((def.region === 'dark' || def.region === 'heart' ? 6 : 3) * (w.origin === 'keeper' ? 2 : 1) * (w.quirks.includes('ruins') ? 1.5 : 1) * (1 + lore(w, 'chart')));
   w.insight += insight;
   signals.push({ type: 'discover', sector: sector.id });
   const owner = sector.owner === null ? 'Nobody holds it.' : sector.owner === 'free' ? 'Held by free traders.' : `Held by the ${FACTIONS[sector.owner].short}.`;

@@ -98,7 +98,7 @@ function homes(w: World, id: SectorId): { all: number; lit: number; joy: number;
 }
 export const roomAt = (w: World, id: SectorId): number => homes(w, id).room;
 /** Credits a minute. */
-export const taxOf = (w: World, id: SectorId): number => (colonyAt(w, id)?.people ?? 0) * 3 * (1 + 0.5 * (1 + lore(w, 'comfort')) * (colonyAt(w, id)?.joy ?? 0)) * Math.max(0.2, 1 + lore(w, 'tax')) * Math.max(0, 1 + boon(w, id, 'tax'));
+export const taxOf = (w: World, id: SectorId): number => (colonyAt(w, id)?.people ?? 0) * 3 * Math.max(0.2, 1 + 0.5 * (1 + lore(w, 'comfort')) * (colonyAt(w, id)?.joy ?? 0) + lore(w, 'tax') + boon(w, id, 'tax'));
 
 /** People living over a world, whoever they answer to. The map draws their lights. */
 export function peopleIn(w: World, id: SectorId): number {

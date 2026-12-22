@@ -1,61 +1,10 @@
 import * as cmd from '../sim/commands';
-import { SHIP_STATS } from '../sim/data';
-import { KNACKS, LEVELS, MOST_WINGS, ORDERS, ORDER_IDS, levelOf, pointless, shipsOf, wingOf } from '../sim/fleets';
+import { ORDERS, odds, oddsText, shipsOf, wingOf } from '../sim/fleets';
 import { nameOf } from '../sim/nav';
 import { corsairs, protection, siegeOf } from '../sim/pirates';
-import type { SectorId, Ship, Station, Wing } from '../sim/types';
-import { heldLine, Meter, Buy, count, doing, num, visit, type Ctx } from './bits';
-
-function Orders({ game, sound, wing }: Ctx & { wing: Wing }) {
-  const w = game.world;
-  return (
-    <>
-      <div class="chips" role="group" aria-label={`Orders for ${wing.name}`}>
-        {ORDER_IDS.map((o) => {
-          const no = pointless(w, o, wing.at);
-          return (
-            <button key={o} class={wing.order === o ? 'chip on' : 'chip'} aria-pressed={wing.order === o} disabled={!!no} title={no ?? ORDERS[o].about}
-              onClick={() => { cmd.orderWing(w, wing.id, o); sound.click(); game.changed(); }}>{ORDERS[o].name}</button>
-          );
-        })}
-      </div>
-      <p class="dim">{ORDERS[wing.order].about}</p>
-    </>
-  );
-}
-
-/** One wing: who leads it, where it is, what it is doing there. */
-export function WingCard(ctx: Ctx & { wing: Wing }) {
-  const { game, wing } = ctx;
-  const w = game.world;
-  const ships = shipsOf(w, wing);
-  const { commander: c } = wing;
-  const level = levelOf(c);
-  const next = LEVELS[level];
-  const others = w.navy.wings.filter((x) => x !== wing);
-  return (
-    <article class="wing">
-      <h2>{wing.name}<span class="dim"> {count(ships.length, 'ship')}</span></h2>
-      <p>At <button class="link" onClick={() => visit(ctx, { kind: 'sector', id: wing.at })}>{w.sectors[wing.at]!.discovered ? nameOf(w, wing.at) : 'an uncharted system'}</button>{wing.post !== wing.at && <>, covering <button class="link" onClick={() => visit(ctx, { kind: 'sector', id: wing.post })}>{nameOf(w, wing.post)}</button></>}.{wing.prizes > 0 && ` ${count(wing.prizes, 'prize')} taken.`}</p>
-      <Orders {...ctx} wing={wing} />
-      <p><b>{c.name}</b> <span class="dim">Rank {level}. {KNACKS[c.knack].name}: {KNACKS[c.knack].about}.{next !== undefined && ` ${num(next - c.xp)} more ${next - c.xp === 1 ? 'win' : 'wins'} to rank ${level + 1}.`}</span></p>
-      <ul class="rows">
-        {ships.map((s) => (
-          <li key={s.id}><button class="row go" onClick={() => visit(ctx, { kind: 'ship', id: s.id })}>
-            <b>{s.name}<i class="tag">{SHIP_STATS[s.kind].name.toLowerCase()}</i></b><span class="dim">{doing(w, s)}</span>
-            <Meter value={s.hp / SHIP_STATS[s.kind].hp} label="Hull" />
-          </button></li>
-        ))}
-      </ul>
-      {(ships.length > 1 && w.navy.wings.length < MOST_WINGS || others.length > 0) && (
-        <div class="chips">
-          {ships.length > 1 && w.navy.wings.length < MOST_WINGS && <button class="chip" title="Half the ships leave under a new commander" onClick={() => { cmd.splitWing(w, wing.id); game.changed(); }}>Split in two</button>}
-          {others.map((x) => <button key={x.id} class="chip" title="The commander with the longer record stays" onClick={() => { cmd.joinWing(w, wing.id, x.id); game.changed(); }}>Join {x.name}</button>)}
-        </div>
-      )}
-    </article>
-  );
-}
+import type { SectorId, Ship, Station } from '../sim/types';
+import { heldLine, Meter, Buy, count, num, visit, type Ctx } from './bits';
+import { Orders } from './war';
 
 /** Buttons on a system's card that send a wing there, and say what that would mean. */
 export function SendWings(ctx: Ctx & { id: SectorId; note: string }) {
@@ -70,7 +19,7 @@ export function SendWings(ctx: Ctx & { id: SectorId; note: string }) {
         return (
           <button key={x.id} class="act" disabled={here} onClick={() => { cmd.stationNavy(w, id, x.id); game.changed(); }}>
             <span>{here ? `${x.name} is here` : wings.length > 1 ? `Send ${x.name}` : 'Send the fleet here'}
-              <small>{here ? `Orders: ${ORDERS[x.order].name.toLowerCase()}` : note}</small></span>
+              <small>{here ? `Orders: ${ORDERS[x.order].name.toLowerCase()}` : w.sectors[id]!.discovered ? `${note}. ${oddsText(odds(w, shipsOf(w, x).filter((s) => s.phase === 'fleet'), id))}.` : note}</small></span>
           </button>
         );
       })}

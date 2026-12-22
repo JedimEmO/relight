@@ -4,7 +4,7 @@ import { FACTIONS, MODULES, MOST_MARKS, SHIP_NAMES, SIZES, STATION_NAMES, TUNING
 import { findDeals, hostileTo, isPower, isSite, openChart, overrun, refresh, relationOf, shiftStanding, trustedBy } from './economy';
 import { report } from './events';
 import { defOf, gateAt, linksAt, nameOf, neighbours } from './nav';
-import { campaignFoes, drillFor, mostWings, newWing, pointless, shipsOf, wingById } from './fleets';
+import { campaignFoes, drillFor, mostWings, newWing, pointless, shipsOf, vacancies, wingById } from './fleets';
 import { havenOf } from './pirates';
 import { buyoutPrice } from './rival';
 import { TEMPERS, TREATIES, draft, favourOf, plea, treaty } from './rulers';
@@ -13,10 +13,10 @@ import { STORIES } from './stories';
 import { STARS, TAUGHT, has, lore, spared } from './stars';
 import { crownGoods } from './step';
 import { buildDiscount, slotsOf } from './tech';
-import type { CivilKind, DrillId, FocusId, Manager, ModuleId, PerkId, PilotOrder, PolicyId, PowerId, SectorId, Signal, SpecId, StanceId, Station, StationModule, Stock, TreatyId, WareId, WarshipKind, WingOrder, World } from './types';
+import type { CivilKind, DrillId, FocusId, Manager, ModuleId, PerkId, PilotOrder, PolicyId, PowerId, SectorId, Signal, SpecId, StanceId, Station, StationModule, Stock, TreatyId, WareId, WarshipKind, Wing, WingOrder, World } from './types';
 import { handOver, heldBy } from './war';
 import { freeSlot, makeStation } from './world';
-import { bound, newPilot, pilotCost } from './yards';
+import { bound, newPilot, orderWarships, pending, pilotCost } from './yards';
 
 /** `null` means yes; otherwise the reason, in words the player reads. */
 export type Refusal = string | null;
@@ -330,6 +330,21 @@ export function chooseDrill(w: World, wingId: number, drill: DrillId): Refusal {
   if (!wing || !drillFor(wing.commander)?.includes(drill)) return 'Not on offer.';
   wing.commander.drills.push(drill);
   return null;
+}
+/** What a wing is short of, given what is on the slips for it already. */
+export const lacking = (w: World, wing: Wing): WarshipKind[] =>
+  vacancies(w, wing, pending(w, 'player').filter((o) => o.task?.wing === wing.id).map((o) => o.kind as WarshipKind));
+/** Orders all of that at once, as far as money and slips go. */
+export function fillWing(w: World, wingId: number): { done: number; no: Refusal } {
+  const wing = wingById(w, wingId);
+  if (!wing) return { done: 0, no: 'That wing is gone.' };
+  let done = 0;
+  for (const kind of lacking(w, wing)) {
+    const no = orderWarships(w, kind, 1, wing.id);
+    if (no) return { done, no };
+    done++;
+  }
+  return { done, no: null };
 }
 /** Starts a wing on taking everything one enemy holds. */
 export function startCampaign(w: World, wingId: number, foe: PowerId | 'swarm'): Refusal {

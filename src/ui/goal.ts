@@ -4,13 +4,13 @@ import * as cmd from '../sim/commands';
 import { RANKS, WORKS, rankAt } from '../sim/colonies';
 import { workersOf } from '../sim/crew';
 import { FACTIONS, POWERS, SHIP_STATS, TUNING } from '../sim/data';
-import { marketShare } from '../sim/step';
+import { marketShare, peaceNeeded } from '../sim/step';
 import { has } from '../sim/tech';
 import { heldBy } from '../sim/war';
 import { pending } from '../sim/yards';
 
 /** What to do next. `beckon` names the control on screen that would do it. */
-export interface Goal { text: string; why: string; select?: Selection; panel?: PanelId; beckon?: string }
+export interface Goal { text: string; why: string; select?: Selection; panel?: PanelId; star?: string; beckon?: string }
 
 export const GATE = 'lantern|hollow';
 
@@ -18,7 +18,7 @@ export const GATE = 'lantern|hollow';
 export function unlocked(w: World): PanelId[] {
   const met = Object.values(w.sectors).some((s) => s.discovered && s.owner && s.owner !== 'free' && s.owner !== 'player');
   const ids: [PanelId, boolean][] = [
-    ['company', true], ['economy', w.stats.trips > 0], ['research', w.insight > 0 || w.tech.length > 0], ['powers', met],
+    ['company', true], ['economy', w.stats.trips > 0], ['research', w.insight > 0 || w.tech.length > 1], ['powers', met],
     ['navy', cmd.playerStations(w).length > 0 || cmd.navyShips(w).length > 0 || w.hive.awake], ['endings', w.lit.includes(GATE) || w.victory.length > 0],
   ];
   return ids.filter(([, on]) => on).map(([id]) => id);
@@ -34,11 +34,11 @@ export function leaning(w: World): Goal | null {
   const roads: [number, Goal][] = [
     [share / TUNING.exchange, w.rival.bought
       ? { text: `Make half of everything. You make ${Math.round(share * 100)}%`, why: 'More stations, and more modules in the ones you have. The Economy panel shows what is short.', panel: 'economy' }
-      : { text: 'Buy out Palehand', why: 'Nobody can own the market while somebody else is in it.', panel: 'company' }],
+      : has(w, 'buyout') ? { text: 'Buy out Palehand', why: 'Nobody can own the market while somebody else is in it.', panel: 'company' } : { text: 'Learn to buy out a rival', why: 'There is a star for it, among the Scales.', panel: 'research', star: 'buyout' }],
     [held / TUNING.dominion, { text: `Hold ${TUNING.dominion} systems. You hold ${held}`, why: 'Settle what is empty, and wear a power down until it signs a system over.', panel: 'navy' }],
     [friends.length / 4, cold
       ? { text: `Win over the ${FACTIONS[cold].short}`, why: 'They are the ones who do not count you a friend yet. Deliveries, treaties and what their ruler wants all help.', panel: 'powers' }
-      : { text: 'Keep the peace for 15 minutes', why: 'Envoys cool a quarrel before it becomes a war.', panel: 'powers' }],
+      : { text: `Keep the peace for ${peaceNeeded(w)} minutes`, why: 'Envoys cool a quarrel before it becomes a war.', panel: 'powers' }],
     [w.stats.prizes / TUNING.toll, w.pirates.terms !== 'kin'
       ? { text: 'Buy in with the pirates', why: 'Raiders who mean it have a chair at the haven.', panel: 'endings' }
       : { text: `Take ${TUNING.toll} cargoes. You have taken ${w.stats.prizes}`, why: 'And wear two powers down until they sign your peace.', panel: 'navy' }],
@@ -75,11 +75,9 @@ export function goalFor(game: Game): Goal | null {
   if (ships.length < 3) return { text: `Grow to three ships`, why: 'Powers are at war, and short of nearly everything.', panel: 'company', beckon: 'buy' };
   const charted = Object.values(w.sectors).filter((s) => s.discovered).length;
   if (unseen.length && charted < 14) {
-    return helm
-      ? { text: 'Chart more of the map', why: `Your pilots trade with every station you have found. ${helm.name} has no pilot, so you can send it anywhere.`, select: { kind: 'sector', id: unseen[0]! }, beckon: 'uncharted' }
-      : { text: 'Keep one ship without a pilot', why: 'It goes where you send it, and new systems mean better deals for everyone else.', panel: 'company', beckon: 'buy' };
+    return { text: 'Chart more of the map', why: `Your pilots trade with every station you have found.${helm ? ` ${helm.name} has no pilot, so it has the time.` : ' One of them can take the detour.'}`, select: { kind: 'sector', id: unseen[0]! }, beckon: 'uncharted' };
   }
-  if (!w.tech.length && w.insight >= 8) return { text: 'Learn something new', why: 'Charting, contracts and strange encounters earn insight. Spend it on research.', panel: 'research', beckon: 'research' };
+  if (w.tech.length < 2 && !w.plan.length && w.insight >= 5) return { text: 'Light your first star', why: 'Charting, contracts and strange encounters earn insight. Pick a star next to one that burns, or plan a way to one far off.', panel: 'research', beckon: 'research' };
   const stations = cmd.playerStations(w);
   if (!stations.length) return { text: 'Build your first station', why: 'Pick a system with something to dig, or build at Lantern Rest. Powers lease space to those they trust.', select: { kind: 'sector', id: 'lantern' }, beckon: 'build' };
   const open = stations.filter((s) => s.modules.length);

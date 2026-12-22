@@ -376,6 +376,11 @@ export interface World {
   ships: Ship[];
   powers: Record<PowerId, Power>;
   relations: Relation[];
+  /** Which goods the player's ships have sold at each station, a bit for every good. */
+  sold: Record<number, number>;
+  /** Systems the player took from the powers by force, and how the powers feel about that: calm, uneasy, or in league. */
+  seized: SectorId[];
+  league: 0 | 1 | 2;
   /** `pact`: the four powers have stopped shooting each other to shoot at this instead. */
   hive: { fleet: Fleet; wakeAt: number; awake: boolean; grown: number; pact: boolean };
   /** Systems the player holds or held. A lost one is remembered, and waits. */

@@ -29,6 +29,9 @@ const WELL_OILED = 0.2;
 /** What luxuries and medicine each add to a habitat's tax. */
 const COMFORT = { luxuries: 0.6, medicine: 0.2 };
 
+/** Two observatories look at much the same sky. Every one after the first, and every laboratory, adds a little less. */
+export const crowded = (w: World): number => 1 / (1 + 0.35 * Math.max(0, w.stations.reduce((n, s) => n + (s.owner === 'player' ? s.modules.filter((m) => m.id === 'observatory' || m.id === 'laboratory').length : 0), 0) - 1));
+
 /** What each power likes to build next to frigates, and what that takes on top of a frigate's goods. */
 const TASTE: Record<PowerId, { kind: WarshipKind; extra: Partial<Stock> }> = {
   compact: { kind: 'destroyer', extra: {} }, wrights: { kind: 'cutter', extra: { fuel: 4 } }, orchid: { kind: 'lancer', extra: { arms: 6 } }, choir: { kind: 'tender', extra: { fuel: 8 } },
@@ -145,7 +148,9 @@ function produce(w: World, s: Station, signals: Signal[]): void {
       tallyOf(w, s.sector).made[k] += found;
     }
     if (m.id === 'habitat') {
-      const tax = TUNING.habitatTax * (1 + (had(m, 'luxuries') ? COMFORT.luxuries * comfort : 0) + (had(m, 'medicine') ? COMFORT.medicine * comfort : 0)) * (own ? Math.max(0.2, 1 + lore(w, 'tax')) : 1) * (m.spec === 'arcade' ? 1.6 : 1) * (knows(s, 'landlord') ? 1.25 : 1);
+      // Reasons to pay more add up. They do not multiply.
+      const more = (had(m, 'luxuries') ? COMFORT.luxuries * comfort : 0) + (had(m, 'medicine') ? COMFORT.medicine * comfort : 0) + (own ? lore(w, 'tax') : 0) + (m.spec === 'arcade' ? 0.6 : 0) + (knows(s, 'landlord') ? 0.25 : 0);
+      const tax = TUNING.habitatTax * Math.max(0.2, 1 + more);
       if (s.owner === 'player') {
         teach(w, s, tax / 1000);
         w.credits += tax;
@@ -154,13 +159,13 @@ function produce(w: World, s: Station, signals: Signal[]): void {
       } else if (isPower(s.owner)) w.powers[s.owner].treasury += tax;
       else if (s.owner === 'rival') w.rival.credits += tax * 0.5;
     } else if (m.id === 'laboratory' && own) {
-      w.insight += 3 * (1 + lore(w, 'lab')) * (knows(s, 'curious') ? 1.25 : 1);
+      w.insight += 3 * crowded(w) * (1 + lore(w, 'lab')) * (knows(s, 'curious') ? 1.25 : 1);
       teach(w, s, 0.8);
     } else if (m.id === 'academy' && own) {
       for (const wing of w.navy.wings) if (wing.post === s.sector && shipsOf(w, wing).length) drill(w, wing.commander, 0.6);
       for (const k of w.ships) if (k.post === s.id) train(w, k, signals, 0.5);
     } else if (m.id === 'observatory' && own) {
-      w.insight += (had(m, 'lenses') ? 1.5 : 1) * (m.spec === 'long' ? 1.6 : 1) * (1 + lore(w, 'watch')) * (knows(s, 'curious') ? 1.25 : 1);
+      w.insight += 1.5 * crowded(w) * (had(m, 'lenses') ? 1.5 : 1) * (m.spec === 'long' ? 1.6 : 1) * (1 + lore(w, 'watch')) * (knows(s, 'curious') ? 1.25 : 1);
       teach(w, s, 0.4);
       if (m.spec === 'salon') for (const p of POWERS) if (!w.powers[p].feud) shiftStanding(w, p, 0.08);
     }
@@ -254,8 +259,8 @@ function payNavy(w: World, signals: Signal[]): void {
 }
 
 const open = (w: World) => w.stations.filter((s) => s.owner === 'player' && !isSite(s) && s.modules.length > 0);
-/** Offices, clerks and people who manage the people who manage them. Every station makes all of them dearer. */
-export const overheadOf = (w: World) => Math.round(TUNING.overhead * open(w).reduce((n, s, i) => n + (knows(s, 'solo') ? 0.5 : 1) * (i >= 4 && has(w, 'cathedral') ? 2 : 1), 0) ** 2 * spared(w, 'overhead') * (has(w, 'cottage') ? 0.4 : 1));
+/** Offices, clerks and people who manage the people who manage them. Every station makes all of them dearer, and a large one counts for more. */
+export const overheadOf = (w: World) => Math.round(TUNING.overhead * open(w).reduce((n, s, i) => n + (1 + 0.5 * (s.size ?? 0)) * (knows(s, 'solo') ? 0.5 : 1) * (i >= 4 && has(w, 'cathedral') ? 2 : 1), 0) ** 2 * spared(w, 'overhead') * (has(w, 'cottage') ? 0.4 : 1));
 export const wagesOf = (w: World) => open(w).reduce((n, s) => n + (s.manager ? WAGE * (1 + s.manager.level) : 0), 0) * spared(w, 'wages');
 function overhead(w: World): void {
   const due = Math.min(w.credits, overheadOf(w) + wagesOf(w));

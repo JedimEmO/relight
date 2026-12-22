@@ -66,7 +66,7 @@ export function raid(w: World, ship: Ship, traffic: Ship[] | undefined, signals:
   if (!prey) return false;
   if (!chase(ship, prey, 13)) return true;
   const { ware, qty } = board(w, prey, 'player', signals);
-  const value = WARES[ware].base * qty * (w.pirates.terms === 'kin' ? 0.9 : 0.55) * spoils(wing.commander) * (w.origin === 'privateer' ? 1.33 : 1) * (1 + lore(w, 'prize'));
+  const value = WARES[ware].base * qty * (w.pirates.terms === 'kin' ? 1.1 : 0.75) * spoils(wing.commander) * (w.origin === 'privateer' ? 1.33 : 1) * (1 + lore(w, 'prize'));
   w.credits += value;
   w.stats.revenue += value;
   w.stats.prizes++;

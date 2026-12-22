@@ -3,7 +3,7 @@ import { CLASS, FACTIONS, POWERS, SHIP_STATS, TEMPER, TENDS, TUNING, hullOf, isW
 import { boon, flee, rankAt } from './colonies';
 import { evict, knows } from './crew';
 import { gateTerms } from './commands';
-import { hostile, isPower, isSite, openChart, overrun, refresh, relationOf, shiftStanding, warsOf } from './economy';
+import { hostile, hostileTo, isPower, isSite, openChart, overrun, refresh, relationOf, shiftStanding, warsOf } from './economy';
 import { report } from './events';
 import { STANCES, aim, bastion, closeBattles, drilled, fallen, resist, stepWings, strength, train, wingOf, witness } from './fleets';
 import { besiege, evasion, prowl, raid } from './pirates';
@@ -37,9 +37,15 @@ function muster(w: World): Muster {
 }
 const foesIn = (w: World, m: Muster, id: SectorId, f: FactionId) => (m.get(id) ?? []).filter((s) => hostile(w, f, s.owner));
 
+/** Hulls a power adds because of the player's fleet. Friends sleep well, neighbours worry, and enemies build whatever they can. */
+export function alarmed(w: World, p: PowerId): number {
+  const { standing } = w.powers[p];
+  if (standing >= TUNING.friendAt && !hostileTo(w, p)) return 0;
+  return Math.min(12, Math.floor(strength(warshipsOf(w, 'player')) / (hostileTo(w, p) ? 3 : 8)));
+}
 /** A long border stretches a fleet, which gives the loser a way back. */
 export function fleetCap(w: World, p: PowerId): number {
-  return Math.max(5, TUNING.fleetCap - Math.floor(Math.max(0, heldBy(w, p).length - 4) / 2)) + (w.hive.pact ? 4 : 0);
+  return Math.max(5, TUNING.fleetCap - Math.floor(Math.max(0, heldBy(w, p).length - 4) / 2)) + (w.hive.pact ? 4 : 0) + alarmed(w, p);
 }
 
 const capitalOf = (w: World, p: PowerId): SectorId => yardOf(w, p)!.sector;
@@ -169,6 +175,8 @@ function hurt(w: World, ship: Ship, damage: number, by: FactionId, signals: Sign
   if (ship.hp > 0) return;
   if (by === 'player') {
     w.stats.kills++;
+    // Every wreck is worth a look.
+    if (isPower(ship.owner) && isWarship(ship.kind)) w.insight += 0.5 * (CLASS[ship.kind]?.weight ?? 0);
     if (isPower(ship.owner)) w.powers[ship.owner].strain += (isWarship(ship.kind) ? 2.5 : 1) * (1 + lore(w, 'strain'));
     if (ship.owner === 'pirate') bounty(w, ship, signals);
     if (has(w, 'salvage') && isWarship(ship.kind)) {
@@ -275,6 +283,9 @@ function claimant(w: World, id: SectorId, m: Muster): Side | null {
   return able[0]!;
 }
 
+/** Insight in the archives of a system that is taken from a power. */
+export const SPOILS = 15;
+
 export function handOver(w: World, id: SectorId, by: Side, signals: Signal[]): void {
   const sector = w.sectors[id]!;
   const from = sector.owner;
@@ -308,7 +319,13 @@ export function handOver(w: World, id: SectorId, by: Side, signals: Signal[]): v
     w.powers[f].fleet.restUntil = w.tick + 420;
     w.powers[f].fleet.mode = 'muster';
   }
-  if (isPower(from) && by === 'player') w.powers[from].strain += 14 * (1 + lore(w, 'strain'));
+  if (isPower(from) && by === 'player') {
+    w.powers[from].strain += 14 * (1 + lore(w, 'strain'));
+    // Their archives come with the system, and everyone who is not their enemy wonders who is next.
+    w.insight += SPOILS;
+    w.seized = [...w.seized.filter((x) => x !== id), id];
+    for (const p of POWERS) if (p !== from && !relationOf(w, from, p).war) shiftStanding(w, p, -4);
+  }
   if (isPower(from) && isPower(by)) relationOf(w, from, by).heat -= 14;
   if (from === 'swarm' && by === 'player') for (const p of POWERS) w.powers[p].standing = Math.min(100, w.powers[p].standing + 5);
   signals.push({ type: 'capture', sector: id, by: to, from });

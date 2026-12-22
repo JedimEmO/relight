@@ -41,27 +41,27 @@ export const HOUSES: Record<HouseId, { name: string; about: string; hue: string;
     ],
   },
   people: {
-    name: 'The Hearth', about: 'Homes, towns and who runs them', hue: '#ff8f9c', endless: { name: 'Kinder winters', does: 'tax 3; grow 2' },
+    name: 'The Hearth', about: 'Homes, towns and who runs them', hue: '#ff8f9c', endless: { name: 'Kinder winters', does: 'tax 1; grow 3' },
     rings: [
       [['welcome', 'Open arms', 'grow 25']],
       [['canteens', 'Shared kitchens', 'save.habitat 15'], ['bunks', 'Better bunks', 'room 15'], ['schools', 'Evening schools', 'craft 25; school 25']],
-      [['atelier', 'Ateliers', '*You can build ateliers, for luxuries.'], ['days', 'Market days', 'tax 15', 'Feast days', 'grow 30'], ['clinic', 'Dispensaries', '*You can build dispensaries, for medicine.'], ['guilds', 'Guilds', 'hire 30; wages 20'], ['discretion', 'Discretion', '*What is wrong with your governors counts for half.']],
-      [['looms', 'Busy looms', 'run.atelier 20'], ['towers', 'High towers', 'room 25', 'Wide streets', 'tax 15'], ['council', 'Town councils', 'focus 25'], ['works', 'Great works', '*A city can raise something nobody else has.'], ['heads', 'Headhunters', '*People who apply to run a station have a level behind them already.', 'Apprentices', 'craft 60'], ['pills', 'Better pills', 'run.clinic 20; yield.clinic 10'], ['militia', 'Town watch', '*Every town of yours shoots at intruders, bastion or not.']],
-      [['dividends', 'Dividends', 'tax 12'], ['nights', 'Theatres', 'comfort 40', 'Hospitals', 'grow 25'], ['academy', 'Academies', '*You can build academies, which teach the commanders and pilots based there.'], ['rooms', 'Crew rooms', 'berths 1'], ['solace', 'Quiet gardens', 'grow 20'], ['reading', 'Reading rooms', 'watch 15']],
-      [['metro', 'Night trains', 'room 20'], ['scrip', 'Company scrip', 'tax 20', 'Company shares', 'run 6'], ['mastery', 'The masters’ table', 'craft 40; hire 20'], ['monuments', 'Stonecutters', 'monument 20'], ['pride', 'Local pride', 'focus 25']],
-      [['pilgrims', 'Open doors', '*People arrive twice as fast, and pay 30% less tax.|grow 100; tax -30'], ['companytown', 'Company towns', '*People pay 70% more tax, and arrive half as fast.|tax 70; grow -50']],
+      [['atelier', 'Ateliers', '*You can build ateliers, for luxuries.'], ['days', 'Market days', 'tax 10', 'Feast days', 'grow 30'], ['clinic', 'Dispensaries', '*You can build dispensaries, for medicine.'], ['guilds', 'Guilds', 'hire 30; wages 20'], ['discretion', 'Discretion', '*What is wrong with your governors counts for half.']],
+      [['looms', 'Busy looms', 'run.atelier 20'], ['towers', 'High towers', 'room 25', 'Wide streets', 'tax 10'], ['council', 'Town councils', 'focus 25'], ['works', 'Great works', '*A city can raise something nobody else has.'], ['heads', 'Headhunters', '*People who apply to run a station have a level behind them already.', 'Apprentices', 'craft 60'], ['pills', 'Better pills', 'run.clinic 20; yield.clinic 10'], ['militia', 'Town watch', '*Every town of yours shoots at intruders, bastion or not.']],
+      [['dividends', 'Dividends', 'tax 8'], ['nights', 'Theatres', 'comfort 25', 'Hospitals', 'grow 25'], ['academy', 'Academies', '*You can build academies, which teach the commanders and pilots based there.'], ['rooms', 'Crew rooms', 'berths 1'], ['solace', 'Quiet gardens', 'grow 20'], ['reading', 'Reading rooms', 'watch 15']],
+      [['metro', 'Night trains', 'room 20'], ['scrip', 'Company scrip', 'tax 12', 'Company shares', 'run 6'], ['mastery', 'The masters’ table', 'craft 40; hire 20'], ['monuments', 'Stonecutters', 'monument 20'], ['pride', 'Local pride', 'focus 25']],
+      [['pilgrims', 'Open doors', '*People arrive twice as fast, and pay 30% less tax.|grow 100; tax -30'], ['companytown', 'Company towns', '*People pay 40% more tax, and arrive half as fast.|tax 40; grow -50']],
     ],
   },
   light: {
-    name: 'The Lamp', about: 'Gates, ruins and what they were for', hue: '#b9a4ff', endless: { name: 'Longer nights', does: 'watch 3; lab 3' },
+    name: 'The Lamp', about: 'Gates, ruins and what they were for', hue: '#b9a4ff', endless: { name: 'Longer nights', does: 'watch 1; lab 1' },
     rings: [
-      [['sky', 'The old sky', 'watch 20; chart 25']],
+      [['sky', 'The old sky', 'watch 12; chart 25']],
       [['notes', 'A keeper’s notes', 'chart 50'], ['gatecraft', 'Gatecraft', 'gate 33'], ['glass', 'Better glass', 'watch 15']],
-      [['laboratory', 'Laboratories', '*You can build laboratories, which turn circuits and lenses into insight.'], ['nightwork', 'Long nights', 'watch 25', 'Field work', 'chart 40; lore 1'], ['echoes', 'Echoes', 'lore 1'], ['farsight', 'Far sight', '*Whoever charts a system charts one more beside it.'], ['quiet', 'Quiet running', 'evade 50']],
-      [['assay', 'Assay office', 'lab 20'], ['eyes', 'Many eyes', 'watch 25', 'One great question', 'lab 30'], ['songs', 'Gate songs', 'jump 33'], ['ember', 'Ember lamps', 'gate 20'], ['speech', 'Speak softly', 'evade 15', 'Speak first', 'goodwill 20'], ['facets', 'Facets', 'yield.lode 20; sale.crystal 15'], ['relics', 'The ground remembers', 'land 1']],
-      [['swarmlore', 'Swarm lore', 'guns.swarm 25'], ['crown', 'The Crown', '*You understand what was being built around Hollow Star, and how to finish it.'], ['maps', 'Old maps', 'jump 20', 'New maps', 'reach 1'], ['lamps', 'Lamps against the dark', 'walls 20'], ['mirror', 'The long mirror', 'watch 25'], ['hush', 'Hush', '*The Swarm grows a quarter slower.']],
-      [['ringhands', 'Ring hands', 'monument 25'], ['calling', 'The scholar', 'lab 25; watch 25', 'The builder', 'monument 15; run 4'], ['archive', 'The long archive', 'land 1'], ['kindled', 'Kindled', '*Systems the Swarm has darkened relight themselves three times as often.'], ['distil', 'Distillation', 'save.laboratory 30']],
-      [['vigil', 'The vigil', '*Observatories and laboratories earn 60% more. Every sale pays 8% less.|watch 60; lab 60; sale -8'], ['darkpact', 'An understanding', '*You and the Swarm leave each other alone, so you can never take a system from it. Every power likes you a little less with each passing minute.']],
+      [['laboratory', 'Laboratories', '*You can build laboratories, which turn circuits and lenses into insight.'], ['nightwork', 'Long nights', 'watch 15', 'Field work', 'chart 40; lore 1'], ['echoes', 'Echoes', 'lore 1'], ['farsight', 'Far sight', '*Whoever charts a system charts one more beside it.'], ['quiet', 'Quiet running', 'evade 50']],
+      [['assay', 'Assay office', 'lab 20'], ['eyes', 'Many eyes', 'watch 15', 'One great question', 'lab 20'], ['songs', 'Gate songs', 'jump 33'], ['ember', 'Ember lamps', 'gate 20'], ['speech', 'Speak softly', 'evade 15', 'Speak first', 'goodwill 20'], ['facets', 'Facets', 'yield.lode 20; sale.crystal 15'], ['relics', 'The ground remembers', 'land 1']],
+      [['swarmlore', 'Swarm lore', 'guns.swarm 25'], ['crown', 'The Crown', '*You understand what was being built around Hollow Star, and how to finish it.'], ['maps', 'Old maps', 'jump 20', 'New maps', 'reach 1'], ['lamps', 'Lamps against the dark', 'walls 20'], ['mirror', 'The long mirror', 'watch 15'], ['hush', 'Hush', '*The Swarm grows a quarter slower.']],
+      [['ringhands', 'Ring hands', 'monument 25'], ['calling', 'The scholar', 'lab 15; watch 15', 'The builder', 'monument 15; run 4'], ['archive', 'The long archive', 'land 1'], ['kindled', 'Kindled', '*Systems the Swarm has darkened relight themselves three times as often.'], ['distil', 'Distillation', 'save.laboratory 30']],
+      [['vigil', 'The vigil', '*Observatories and laboratories earn 40% more. Every sale pays 8% less.|watch 40; lab 40; sale -8'], ['darkpact', 'An understanding', '*You and the Swarm leave each other alone, so you can never take a system from it. Every power likes you a little less with each passing minute.']],
     ],
   },
   courts: {
@@ -71,7 +71,7 @@ export const HOUSES: Record<HouseId, { name: string; about: string; hue: string;
       [['clerks', 'Treaty clerks', 'supply 30'], ['wrapping', 'The right gift', 'gift 30'], ['stir', 'A word in the right ear', '*Your envoys can stir a quarrel up as well as calm it down.']],
       [['embargo', 'Embargoes', '*You can sign embargoes.'], ['words', 'Soft words', 'goodwill 25', 'Plain words', 'gift 25; contract 10'], ['defence', 'Defence pacts', '*You can sign defence pacts.'], ['owed', 'Long memories', 'favours 2'], ['papers', 'Travel papers', 'papers 8']],
       [['forge', 'Compact steel', 'yield.smelter 25; run.platers 15'], ['between', 'Go-between', 'envoy 50', 'Matchmaker', 'supply 40'], ['rigging', 'Tidewright rigging', 'fly 10; hold.tanker 20'], ['harbour', 'Harbour rights', 'lease 15'], ['circuitry', 'Orchid circuitry', 'yield.fab 25; sale.luxuries 15'], ['front', 'Called in', 'favour 40', 'Listened in', 'lore 1; goodwill 10'], ['harvest', 'Choir harvests', 'yield.farm 25; grow 15']],
-      [['etiquette', 'Etiquette', 'goodwill 20'], ['compactguns', 'Compact gunnery', 'guns.destroyer 20'], ['tidecharts', 'Tidewright charts', 'jump 20; reach 1'], ['trades', 'Arbiter', 'calm 40', 'Arms dealer', 'sale.arms 30; sale.hulls 30'], ['salons', 'Orchid salons', 'tax 15; gift 15'], ['choirwatch', 'Choir watch', 'watch 25']],
+      [['etiquette', 'Etiquette', 'goodwill 20'], ['compactguns', 'Compact gunnery', 'guns.destroyer 20'], ['tidecharts', 'Tidewright charts', 'jump 20; reach 1'], ['trades', 'Arbiter', 'calm 40', 'Arms dealer', 'sale.arms 30; sale.hulls 30'], ['salons', 'Orchid salons', 'tax 8; gift 15'], ['choirwatch', 'Choir watch', 'watch 15']],
       [['seal', 'The standing seal', 'supply 30'], ['cousins', 'Cousins everywhere', 'goodwill 25', 'Debts everywhere', 'favour 40'], ['tutors', 'Exchange of tutors', 'study 10'], ['amnesty', 'Amnesty', 'settle 50'], ['summit', 'The summit', 'summit 5']],
       [['neutral', 'Armed neutrality', '*No power turns hostile to you until you declare war yourself. Deliveries and gifts win 30% less standing.|goodwill -30; gift -30'], ['kingmaker', 'Kingmaker', '*Favours are worth twice as much, and a power can owe you three more. Rulers last half as long.|favour 100; favours 3']],
     ],
@@ -255,7 +255,7 @@ export interface Star {
 }
 
 /** Insight, by ring. */
-const COST = [0, 5, 9, 15, 24, 36, 52, 100];
+const COST = [0, 4, 6, 10, 19, 34, 56, 110];
 const RADIUS = [0, 150, 290, 430, 575, 720, 860, 1010];
 /** How far to either side of its middle a constellation reaches at each ring, in degrees. */
 const SPREAD = [0, 0, 11, 15.5, 18.5, 18.5, 17.5, 10];
@@ -376,10 +376,13 @@ export const spared = (w: World, ...what: string[]): number => Math.max(0.25, 1 
 
 /* ---------- learning ---------- */
 
+/** Every star that burns makes the next one this much dearer. One company cannot know everything. */
+const CROWDED = 0.008;
 export function starCost(w: World, id: string): number {
   const star = STARS[id]!;
+  const lit = w.tech.reduce((n, t) => n + (t.includes(':') ? 0 : 1), 0);
   const base = star.kind === 'endless' ? 60 * (timesOf(w, star.house) + 1) ** 1.2 : star.cost;
-  return Math.max(1, Math.round(base * spared(w, 'study')));
+  return Math.max(1, Math.round(base * (1 + CROWDED * Math.max(0, lit - 1)) * spared(w, 'study')));
 }
 const reached = (w: World, id: string) => NEXT[id]!.some((n) => has(w, n));
 /** Why a star cannot be lit, apart from insight. */

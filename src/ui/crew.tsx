@@ -1,10 +1,13 @@
 import { useState } from 'preact/hooks';
 import * as cmd from '../sim/commands';
 import { FIELDS, LEVELS, PERKS, POLICIES, POLICY_IDS, berthsOf, offerFor, reachOf, workersOf } from '../sim/crew';
-import { MARK_SPEED, MODULES, MOST_MARKS, SIDE, SIZES, SPECS, WARES, specsFor } from '../sim/data';
+import { CIVIL_IDS, MARK_SPEED, MODULES, MOST_MARKS, SIDE, SIZES, SHIP_STATS, SPECS, WARES, specsFor } from '../sim/data';
+import { TAUGHT_SHIP } from '../sim/stars';
 import { has, holdOf, slotsOf } from '../sim/tech';
-import type { Manager, ModuleId, PerkId, SpecId, Station, StationModule, Stock, WareId } from '../sim/types';
+import { bound, yardsFor } from '../sim/yards';
+import type { CivilKind, Manager, ModuleId, PerkId, SpecId, Station, StationModule, Stock, WareId } from '../sim/types';
 import { Buy, Goods, Meter, Sure, count, doing, list, num, visit, type Ctx } from './bits';
+import { OrderForm } from './ships';
 
 /* ---------- the manager ---------- */
 
@@ -76,17 +79,37 @@ function Boss(ctx: Ctx & { station: Station; m: Manager }) {
 
 /* ---------- the ships that work here ---------- */
 
+/** The manager orders ships for the empty berths, and again when one is lost. */
+function Keep({ game, sound, station: s, berths }: Ctx & { station: Station; berths: number }) {
+  const w = game.world;
+  const n = s.roster?.n ?? 0;
+  const own = yardsFor(w).some((x) => x.owner === 'player');
+  const kinds = CIVIL_IDS.filter((k) => k === 'freighter' || k === 'hauler' || (own && has(w, TAUGHT_SHIP[k]!)));
+  const kind = s.roster?.kind ?? 'freighter';
+  const set = (k: CivilKind, to: number) => { sound.click(); cmd.keepWorkers(w, s.id, k, to); game.changed(); };
+  return (
+    <div class="keep">
+      <span>Always have</span>
+      <span class="stepper" role="group" aria-label="Workers to keep"><button aria-label="One fewer" disabled={!n} onClick={() => set(kind, n - 1)}>−</button><b>{n}</b><button aria-label="One more" disabled={n >= berths} onClick={() => set(kind, n + 1)}>+</button></span>
+      <select aria-label="What they fly" value={kind} onChange={(e) => set(e.currentTarget.value as CivilKind, Math.max(1, n))}>{kinds.map((k) => <option key={k} value={k}>{SHIP_STATS[k].name.toLowerCase()}s</option>)}</select>
+      <small class="dim">{n ? `${s.manager!.name} orders what is missing, pilots and all, while you have half as much again as it costs.` : 'Set a number, and the manager buys ships until there are that many.'}</small>
+    </div>
+  );
+}
+
 function Workers(ctx: Ctx & { station: Station; beckon?: string }) {
   const { game, sound, station: s, beckon } = ctx;
   const w = game.world;
   const [more, showMore] = useState(false);
   const crew = workersOf(w, s);
-  const room = berthsOf(s) - crew.length;
+  const berths = berthsOf(w, s);
+  const room = berths - crew.length;
+  const coming = bound(w, s) - crew.length;
   const free = cmd.playerShips(w).filter((k) => k.pilot && k.post === undefined).sort((a, b) => Number(b.sector === s.sector) - Number(a.sector === s.sector) || holdOf(w, b) - holdOf(w, a));
   const reach = reachOf(s) + (has(w, 'ledgers') ? 1 : 0);
   return (
     <section class={beckon === 'workers' ? 'beckon-box' : ''}>
-      <h2>Workers <span class="dim">{crew.length} of {berthsOf(s)}</span></h2>
+      <h2>Workers <span class="dim">{crew.length} of {berths}{coming > 0 && `, ${coming} coming`}</span></h2>
       <p class="dim">{s.manager!.name} sends them up to {count(reach, 'jump')} away. Every trip starts or ends here.</p>
       <ul class="rows queue">
         {crew.map((k) => (
@@ -97,14 +120,17 @@ function Workers(ctx: Ctx & { station: Station; beckon?: string }) {
           </li>
         ))}
       </ul>
+      <Keep {...ctx} berths={berths} />
       {room > 0 && (free.length ? (
         <div class="picker">
+          {free.length > 1 && room > 1 && <button class="act" onClick={() => { sound.click(); cmd.assign(w, free.slice(0, room).map((k) => k.id), s.id); game.changed(); }}><span>Post {Math.min(room, free.length)} ships<small>The nearest ones without a post</small></span></button>}
           {free.slice(0, more ? 40 : 3).map((k) => (
             <button key={k.id} class="act" onClick={() => { sound.click(); cmd.postShip(w, k.id, s.id); game.changed(); }}><span>Post {k.name}<small>Holds {holdOf(w, k)}. {k.pilot!.name}, level {k.pilot!.level}</small></span></button>
           ))}
           {!more && free.length > 3 && <button class="link more" onClick={() => showMore(true)}>Show all {free.length} ships</button>}
         </div>
-      ) : <p class="dim">Only ships with a pilot can work here, and all of yours have a post.</p>)}
+      ) : <p class="dim">All your ships with a pilot have a post.</p>)}
+      {room - coming > 0 && <details class="fold"><summary>Order new ships for this station</summary><OrderForm {...ctx} post={s.id} /></details>}
       <h2>What comes first</h2>
       <div class="orders" role="radiogroup" aria-label="What comes first">
         {POLICY_IDS.map((p) => {
@@ -184,11 +210,11 @@ export function Expand({ game, station: s }: Ctx & { station: Station }) {
   const next = SIZES[(s.size ?? 0) + 1];
   if (!next) return null;
   const here = SIZES[s.size ?? 0]!;
-  const no = cmd.mayExpand(s);
+  const no = cmd.mayExpand(w, s);
   return (
     <>
       <h2>Expand</h2>
-      <Buy game={game} label={`Grow into a ${next.name.toLowerCase()}`} detail={<>{slotsOf(w, s) + next.slots - here.slots} modules, not {slotsOf(w, s)}, and a berth for one more worker. <Goods goods={next.goods} /></>} cost={cmd.expandCost(w, s)} no={no} run={() => cmd.expand(w, s.id)} />
+      <Buy game={game} label={`Grow into a ${next.name.toLowerCase()}`} detail={<>{slotsOf(w, s) + next.slots - here.slots} modules, not {slotsOf(w, s)}, and a berth for one more worker. <Goods goods={cmd.expandGoods(w, s)} /></>} cost={cmd.expandCost(w, s)} no={no} run={() => cmd.expand(w, s.id)} />
       {no && <p class="dim">{no}</p>}
     </>
   );

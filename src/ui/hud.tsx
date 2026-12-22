@@ -3,16 +3,18 @@ import { useEffect, useState } from 'preact/hooks';
 import { MAX_AWAY, SPEEDS, type PanelId } from '../game';
 import * as cmd from '../sim/commands';
 import { offerFor } from '../sim/crew';
+import { drillFor } from '../sim/fleets';
+import { closed } from '../sim/stars';
+import { upNext } from '../sim/study';
 import { FACTIONS, POWERS } from '../sim/data';
 import { hostileTo } from '../sim/economy';
 import { nameOf } from '../sim/nav';
 import { forget } from '../sim/save';
 import { incomeRate } from '../sim/step';
 import { STORIES } from '../sim/stories';
-import { BRANCHES, TECH_IDS, branchDone, has, refineCost, techDef, type TechId } from '../sim/tech';
 import type { SectorId, VictoryId, World } from '../sim/types';
 import { heldBy } from '../sim/war';
-import { clock, Meter, num, Sure, visit, type Ctx } from './bits';
+import { clock, count, Meter, num, Sure, visit, type Ctx } from './bits';
 import { Begin } from './begin';
 import { Ledger } from './economy';
 import { ENDINGS } from './endings';
@@ -21,6 +23,9 @@ import { Sign, type SignId } from './icons';
 import { Inspector } from './inspect';
 import { Lettering } from './lettering';
 import { Panel, TITLES } from './panels';
+import { ShipBook } from './ships';
+import { StarCard, StarChart, within } from './stars';
+import { WarMap } from './war';
 
 export function Hud({ watch, ...ctx }: Ctx & { watch: () => void }) {
   const { game, stage } = ctx;
@@ -32,12 +37,15 @@ export function Hud({ watch, ...ctx }: Ctx & { watch: () => void }) {
   const goal = goalFor(game);
   game.beckon = goal?.beckon;
   return (
-    <div class={`hud${game.selection ? ' has-selection' : ''}${game.panel ? ' has-panel' : ''}${game.page ? ' has-book' : ''}`}>
+    <div class={`hud${game.selection ? ' has-selection' : ''}${game.panel ? ' has-panel' : ''}${game.page || game.shipsOpen ? ' has-book' : ''}${game.covered ? ' has-cover' : ''}`}>
+      {game.covered && (game.panel === 'research' ? <StarChart {...ctx} /> : <WarMap {...ctx} />)}
       <Purse {...ctx} />
-      {game.timed && game.timeOpen && <Time {...ctx} />}
+      {game.timeOpen && <Jump {...ctx} />}
       <Rail {...ctx} goal={goal} watch={watch} />
       <Panel {...ctx} beckon={goal?.beckon} />
       <Ledger {...ctx} />
+      <ShipBook {...ctx} />
+      {game.covered && game.panel === 'research' && <StarCard {...ctx} />}
       <Inspector {...ctx} beckon={goal?.beckon} about={goal?.select?.kind === 'station' ? goal.select.id : undefined} />
       {game.won ? <Victory {...ctx} id={game.won} /> : (
         <>
@@ -64,7 +72,8 @@ function Caption({ title, text }: { title: string; text: () => string }) {
 
 /* ---------- top left ---------- */
 
-function Purse({ game, sound }: Ctx) {
+function Purse(ctx: Ctx) {
+  const { game, sound } = ctx;
   const w = game.world;
   const rate = incomeRate(w);
   return (
@@ -72,6 +81,7 @@ function Purse({ game, sound }: Ctx) {
       <Lettering text="Relight" size={17} weight={1.5} />
       <p class="credits">{num(w.credits)}<span> credits</span></p>
       <p class="dim">{rate >= 0 ? '+' : ''}{num(rate)} a minute{w.insight >= 1 && <>, <b class="insight">{num(Math.floor(w.insight))} insight</b></>}</p>
+      <Pace {...ctx} />
       <div class="tools">
         <button class="quiet" onClick={() => { sound.wake(); sound.toggle(); game.changed(); }}>{sound.muted ? 'Turn sound on' : 'Turn sound off'}</button>
         <Sure label="Start over" ask="Erase this game?" run={() => {
@@ -80,44 +90,42 @@ function Purse({ game, sound }: Ctx) {
           game.save = () => {};
           location.reload();
         }} />
-        {game.timed && (
-          <button class={game.speed === 1 ? 'quiet' : 'quiet off-beat'} aria-expanded={game.timeOpen} title="Speed and jumps, for testing (T)"
-            onClick={() => { sound.click(); game.timeOpen = !game.timeOpen; game.changed(); }}>{game.speed === 0 ? 'Paused' : game.speed === 1 ? 'Time' : `Time, ${game.speed}×`}</button>
-        )}
       </div>
     </header>
   );
 }
 
-/** For testing: how fast the clock runs, and a way past the waiting. */
-function Time({ game, stage, sound }: Ctx) {
-  const [minutes, setMinutes] = useState('180');
+/** How fast the clock runs, always in reach. */
+function Pace({ game, sound }: Ctx) {
+  return (
+    <div class="pace" role="group" aria-label="Speed">
+      {SPEEDS.map((s) => (
+        <button key={s} class={game.speed === s ? 'on' : ''} aria-pressed={game.speed === s} aria-label={s ? `${s} times the speed` : 'Pause'} title={s ? (s === 1 ? 'Normal speed' : `${s} times as fast`) : 'Pause (space)'}
+          onClick={() => { sound.click(); if (s) game.setSpeed(s); else game.pause(); }}>{s ? `${s}×` : <svg viewBox="0 0 12 12"><path d="M4 2V10M8 2V10" /></svg>}</button>
+      ))}
+      <button class={game.timeOpen ? 'on' : ''} aria-expanded={game.timeOpen} aria-label="Jump ahead" title="Jump ahead (T)" onClick={() => { sound.click(); game.timeOpen = !game.timeOpen; game.changed(); }}><svg viewBox="0 0 12 12"><path d="M1.5 2L6 6L1.5 10M6 2L10.5 6L6 10" /></svg></button>
+    </div>
+  );
+}
+
+/** Lives through a stretch of time in a few seconds. */
+function Jump({ game, sound }: Ctx) {
+  const [minutes, setMinutes] = useState('30');
   const most = MAX_AWAY / 60;
   const n = Number(minutes);
   const fine = n >= 1 && n <= most;
-  const jump = (seconds: number) => { sound.click(); game.jump(seconds); };
+  const jump = (seconds: number) => { sound.click(); game.timeOpen = false; game.jump(seconds); };
   return (
-    <section class="time panel" aria-label="Time" style={{ '--aside': `${stage.rig.toAside}px` }}>
-      <div class="chips" role="group" aria-label="Speed">
-        {SPEEDS.map((s) => (
-          <button key={s} class={game.speed === s ? 'chip on' : 'chip'} aria-pressed={game.speed === s} onClick={() => { sound.click(); game.speed = s; game.changed(); }}>{s ? `${s}×` : 'Pause'}</button>
-        ))}
-      </div>
-      <form onSubmit={(e) => { e.preventDefault(); if (fine) jump(n * 60); }}>
-        <span>Jump</span>
-        {[['10m', 600], ['1h', 3600], ['8h', 8 * 3600]].map(([label, s]) => <button key={label} type="button" class="chip" title={`Jump forward ${label}`} onClick={() => jump(s as number)}>{label}</button>)}
-        <label><input type="number" min="1" max={most} value={minutes} onInput={(e) => setMinutes(e.currentTarget.value)} /> min</label>
-        <button class="chip" disabled={!fine} title={fine ? `Jump forward ${clock(n * 60)}` : `1 to ${num(most)} minutes at a time`}>Go</button>
-      </form>
-      <p class="dim">{clock(game.world.tick)} played</p>
-    </section>
+    <form class="jump panel" aria-label="Jump ahead" onSubmit={(e) => { e.preventDefault(); if (fine) jump(n * 60); }}>
+      <b>Jump ahead</b>
+      <span class="chips">{([['10m', 600], ['1h', 3600], ['8h', 8 * 3600]] as const).map(([label, s]) => <button key={label} type="button" class="chip" onClick={() => jump(s)}>{label}</button>)}</span>
+      <span><label><input type="number" min="1" max={most} value={minutes} onInput={(e) => setMinutes(e.currentTarget.value)} /> minutes</label> <button class="chip" disabled={!fine} title={fine ? '' : `1 to ${num(most)} minutes at a time`}>Go</button></span>
+      <small class="dim">{clock(game.world.tick)} played. You can stop on the way.</small>
+    </form>
   );
 }
 
 /* ---------- rail ---------- */
-
-const affordable = (w: World) => TECH_IDS.filter((id) => !has(w, id) && techDef(id).cost <= w.insight && (!techDef(id).needs || has(w, techDef(id).needs as TechId))).length
-  + BRANCHES.filter((b) => branchDone(w, b) && refineCost(w, b) <= w.insight).length;
 
 function badge(w: World, id: PanelId): [count: number, why: string] {
   switch (id) {
@@ -126,9 +134,15 @@ function badge(w: World, id: PanelId): [count: number, why: string] {
       const m = cmd.playerStations(w).filter((s) => s.manager && offerFor(s.manager)).length;
       return [n + m, [n && `${n} waiting for orders`, m && `${m} with something to learn`].filter(Boolean).join(', ')];
     }
-    case 'research': { const n = affordable(w); return [n, `${n} within reach`]; }
+    case 'research': {
+      const next = upNext(w);
+      // A plan takes care of itself, unless it is waiting for an answer.
+      if (next) return next.asks ? [1, 'the plan waits for a choice'] : closed(w, next.id) === 'taught' ? [1, 'the plan waits for a teacher'] : [0, ''];
+      const n = within(w).length;
+      return [n, `${n} within reach`];
+    }
     case 'powers': { const n = POWERS.filter((p) => hostileTo(w, p)).length; return [n, `${n} hostile to you`]; }
-    case 'navy': { const n = heldBy(w, 'player').filter((s) => w.sectors[s]!.claimant && w.sectors[s]!.claimant !== 'player').length; return [n, `${n} of your systems under attack`]; }
+    case 'navy': { const n = heldBy(w, 'player').filter((s) => w.sectors[s]!.claimant && w.sectors[s]!.claimant !== 'player').length; const m = w.navy.wings.filter((x) => drillFor(x.commander)).length; return [n + m, [n && `${count(n, 'system')} of yours under attack`, m && `${count(m, 'commander')} with a drill to choose`].filter(Boolean).join(', ')]; }
     default: return [0, ''];
   }
 }
@@ -147,9 +161,9 @@ function Rail({ game, stage, sound, goal, watch }: Ctx & { goal: Goal | null; wa
         );
       })}
       <hr />
-      <button title="See the whole map (M)" onClick={() => stage.whole()}><Sign id="map" /><span>Whole map</span></button>
-      <button class="wide" title="Back to Lantern Rest (H)" onClick={() => stage.rig.look(0, -114, 440)}><Sign id="home" /><span>Home port</span></button>
-      <button class="wide" title="Lean back and watch the galaxy (C)" onClick={watch}><Sign id="watch" /><span>Watch</span></button>
+      <button title="See the whole map (M)" onClick={() => { if (game.covered) game.open(null); stage.whole(); }}><Sign id="map" /><span>Whole map</span></button>
+      <button class="wide" title="Back to Lantern Rest (H)" onClick={() => { if (game.covered) game.open(null); stage.rig.look(0, -114, 440); }}><Sign id="home" /><span>Home port</span></button>
+      <button class="wide" title="Lean back and watch the galaxy (C)" onClick={() => { if (game.covered) game.open(null); watch(); }}><Sign id="watch" /><span>Watch</span></button>
     </nav>
   );
 }
@@ -163,6 +177,7 @@ function GoalCard({ game, stage, sound, goal }: Ctx & { goal: Goal }) {
   return (
     <button class="goal can" onClick={() => {
       sound.click();
+      if (goal.star) return game.showStar(goal.star);
       if (goal.panel && game.panel !== goal.panel) game.open(goal.panel);
       if (goal.select) visit({ game, stage }, goal.select);
     }}>{body}<i>Show me</i></button>

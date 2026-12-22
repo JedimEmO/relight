@@ -1,6 +1,6 @@
 import { DIG, FACTIONS, POWERS, TEMPER, TUNING, WARES, WARE_IDS } from './data';
 import { mark, spend } from './books';
-import { atWar, buys, fillOf, hostileTo, isPower, isSite, overrun, refresh, shiftStanding, warsOf } from './economy';
+import { atWar, buys, fillOf, hostileTo, isPower, isSite, overrun, refresh, shiftStanding, trustedBy, warsOf } from './economy';
 import { report } from './events';
 import { defOf, nameOf } from './nav';
 import { pick, random } from './rng';
@@ -34,9 +34,40 @@ function alarm(w: World, signals: Signal[]): void {
   }
 }
 
+/** Systems taken by force before the powers start to talk, and before they act on it. */
+export const LEAGUE = [3, 5] as const;
+export const seized = (w: World) => w.seized.filter((id) => w.sectors[id]!.owner === 'player').length;
+export const inLeague = (w: World) => (w.league === 2 ? POWERS.filter((p) => w.powers[p].feud) : []);
+
+/** Somebody who takes system after system is everyone's problem. Only powers that trust the player stay out of it. */
+function league(w: World, signals: Signal[]): void {
+  const n = seized(w);
+  if (w.league === 0 && n >= LEAGUE[0]) {
+    w.league = 1;
+    report(w, signals, 'danger', `You hold ${n} systems that used to be somebody’s. The other powers have started writing to each other. Those who trust you will stay out of it.`);
+  }
+  if (w.league !== 1 || n < LEAGUE[1] || w.hive.pact) return;
+  const members = POWERS.filter((p) => w.powers[p].feud || !trustedBy(w, p));
+  if (members.length < 2) return;
+  w.league = 2;
+  for (const p of members) {
+    const power = w.powers[p];
+    if (!power.feud) {
+      power.feud = true;
+      shiftStanding(w, p, -60);
+    }
+    power.fleet.restUntil = Math.min(power.fleet.restUntil, w.tick + 240);
+  }
+  for (const r of w.relations) if (members.includes(r.a) && members.includes(r.b)) Object.assign(r, { war: false, heat: 20, since: w.tick });
+  report(w, signals, 'war', `${members.length} powers are in league against you: the ${members.map((p) => FACTIONS[p].short).join(', the ')}. Each will leave it when it signs your peace, or when you buy one.`);
+  mark(w, 'war', 'The powers formed a league against you.');
+}
+
 function relations(w: World, signals: Signal[]): void {
   if (w.hive.pact) return;
+  const allies = inLeague(w);
   for (const r of w.relations) {
+    if (allies.includes(r.a) && allies.includes(r.b)) continue;
     if (r.war) {
       r.heat -= 1.1 + (w.hive.awake ? 0.6 : 0);
       if (r.heat > 0) continue;
@@ -121,6 +152,7 @@ export const allAtPeace = (w: World) => w.relations.every((r) => !r.war);
 /** Once a minute. */
 export function stepPolitics(w: World, signals: Signal[]): void {
   alarm(w, signals);
+  league(w, signals);
   relations(w, signals);
   settleSpace(w, signals);
   contracts(w, signals);
