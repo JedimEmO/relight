@@ -1,4 +1,5 @@
-import type { OriginId, VictoryId } from '../sim/types';
+import { SIDES } from '../sim/data';
+import type { FactionId, OriginId, VictoryId, World } from '../sim/types';
 
 export const ENDINGS: Record<VictoryId, [title: string, text: string]> = {
   crown: ['Relight', 'Three rings turn around Hollow Star, and every gate on the map burns a little brighter. Whoever started building this can stop waiting.'],
@@ -9,7 +10,8 @@ export const ENDINGS: Record<VictoryId, [title: string, text: string]> = {
   exchange: ['The Exchange', 'Half of everything made out here is made by you. The powers still have fleets, but they send you the invoices.'],
 };
 
-export interface Finished { ending: VictoryId; origin: OriginId; seconds: number }
+/** `map` is who held what when it ended: position, and a place in `SIDES`, or -1 for nobody. Older games have none. */
+export interface Finished { ending: VictoryId; origin: OriginId; seconds: number; statue?: number; map?: { at: [x: number, y: number, side: number][]; lanes: [a: number, b: number][] } }
 const KEY = 'relight.past';
 
 /** Endings reached in any game on this machine. */
@@ -27,4 +29,18 @@ export function remember(f: Finished): void {
   } catch {
     // No storage, no memory. The game itself does not mind.
   }
+}
+
+export function portrait(w: World, ending: VictoryId): Finished {
+  const ids = Object.keys(w.galaxy.sectors);
+  return {
+    ending, origin: w.origin!, seconds: w.tick, statue: w.finery.statue.paid,
+    map: {
+      at: ids.map((id) => {
+        const { x, y } = w.galaxy.sectors[id]!.at;
+        return [Math.round(x), Math.round(y), (SIDES as readonly (FactionId | null)[]).indexOf(w.sectors[id]!.owner)];
+      }),
+      lanes: w.galaxy.links.map((l) => [ids.indexOf(l.a), ids.indexOf(l.b)]),
+    },
+  };
 }

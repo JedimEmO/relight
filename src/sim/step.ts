@@ -4,6 +4,7 @@ import { WAGE, knows, learn, stepCrew, teach } from './crew';
 import { CIVIL, EXTRAS, MODULES, POWERS, SIDE, SIDES, SIZES, TUNING, WARES, WARE_IDS, WARSHIP_COST, had } from './data';
 import { emptyFlows, isPower, isSite, overrun, refresh, shiftStanding } from './economy';
 import { report } from './events';
+import { stepFinery } from './finery';
 import { stepPirates } from './pirates';
 import { stepRival } from './rival';
 import { nameOf } from './nav';
@@ -340,6 +341,7 @@ export function step(w: World, signals: Signal[]): void {
     victories(w, signals);
     chronicle(w);
     w.history.push(w.stats.revenue - w.stats.goodsCost);
+    stepFinery(w, signals);
     if (w.history.length > 60) w.history.shift();
     w.ledger.push(w.flows);
     if (w.ledger.length > 30) w.ledger.shift();

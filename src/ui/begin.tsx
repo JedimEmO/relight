@@ -1,3 +1,4 @@
+import { enterHall } from './finery';
 import { ENDINGS, past } from './endings';
 import { ORIGINS, ORIGIN_IDS, QUIRKS, begin } from '../sim/origins';
 import type { OriginId } from '../sim/types';
@@ -14,7 +15,8 @@ const EMBLEM: Record<OriginId, string> = {
 };
 
 /** The first thing a new game asks. The galaxy is already there behind it, waiting. */
-export function Begin({ game, stage, sound }: Ctx) {
+export function Begin(ctx: Ctx) {
+  const { game, stage, sound } = ctx;
   const w = game.world;
   const found = new Set(past().map((p) => p.ending));
   const choose = (id: OriginId) => {
@@ -50,7 +52,7 @@ export function Begin({ game, stage, sound }: Ctx) {
       </div>
       <div class="omens">
         <p>In this galaxy: {w.quirks.map((q) => <span key={q}><b>{QUIRKS[q].name}.</b> {QUIRKS[q].about} </span>)}</p>
-        <p class="dim">{found.size ? `You have reached ${found.size} of ${Object.keys(ENDINGS).length} endings. ` : ''}<button class="link" onClick={() => location.reload()}>Find another galaxy</button></p>
+        <p class="dim">{found.size ? `You have reached ${found.size} of ${Object.keys(ENDINGS).length} endings. ` : ''}<button class="link" onClick={() => location.reload()}>Find another galaxy</button>{found.size > 0 && <> <button class="link" onClick={() => enterHall(ctx)}>Visit the hall</button></>}</p>
       </div>
     </section>
   );

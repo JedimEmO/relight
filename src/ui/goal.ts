@@ -15,11 +15,12 @@ export interface Goal { text: string; why: string; select?: Selection; panel?: P
 export const GATE = 'lantern|hollow';
 
 /** Panels turn up when there is something in them. */
-export function unlocked(w: World): PanelId[] {
+export function unlocked({ world: w, wardrobe }: Game): PanelId[] {
   const met = Object.values(w.sectors).some((s) => s.discovered && s.owner && s.owner !== 'free' && s.owner !== 'player');
   const ids: [PanelId, boolean][] = [
     ['company', true], ['economy', w.stats.trips > 0], ['research', w.insight > 0 || w.tech.length > 1], ['powers', met],
     ['navy', cmd.playerStations(w).length > 0 || cmd.navyShips(w).length > 0 || w.hive.awake], ['endings', w.lit.includes(GATE) || w.victory.length > 0],
+    ['finery', w.stats.revenue >= 20_000 || w.finery.own.length > 0 || wardrobe.finished.length > 0],
   ];
   return ids.filter(([, on]) => on).map(([id]) => id);
 }

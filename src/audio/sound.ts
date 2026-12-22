@@ -1,4 +1,8 @@
 import type { Signal } from '../sim/types';
+import { Band, SCORES } from './scores';
+
+/** Seconds a piece gets before a shuffle moves on. */
+const TURN = 260;
 
 /** Everything heard is synthesised here; there are no audio files. */
 export class Sound {
@@ -8,6 +12,9 @@ export class Sound {
   private lastChime = 0;
   private lastBoom = 0;
   muted = false;
+  /** What should be playing: one piece, or several in turn. */
+  private wish = { piece: 'home', turns: null as string[] | null };
+  private playing: { piece: string; since: number; stop: () => void } | null = null;
 
   constructor() {
     // Reading storage throws where the browser blocks it.
@@ -33,7 +40,8 @@ export class Sound {
     this.wet = ctx.createGain();
     this.wet.gain.value = 0.5;
     this.wet.connect(hall).connect(this.out);
-    this.pad();
+    this.follow();
+    setInterval(() => this.follow(), 5000);
   }
 
   toggle(): void {
@@ -42,7 +50,51 @@ export class Sound {
     if (this.ctx) this.out.gain.linearRampToValueAtTime(this.muted ? 0 : 0.5, this.ctx.currentTime + 0.3);
   }
 
-  private pad(): void {
+  /** Chooses the music. With `turns` it moves on to another of them every few minutes. */
+  tune(piece: string, turns: string[] | null = null): void {
+    this.wish = { piece, turns: turns && turns.length > 1 ? turns : null };
+    if (this.ctx) this.follow();
+  }
+
+  private follow(): void {
+    const ctx = this.ctx!;
+    const { piece, turns } = this.wish;
+    let next = piece;
+    if (turns) {
+      const now = this.playing;
+      const stay = now && turns.includes(now.piece) && ctx.currentTime - now.since < TURN;
+      next = stay ? now.piece : turns[((now ? turns.indexOf(now.piece) : Math.floor(Math.random() * turns.length)) + 1) % turns.length]!;
+    }
+    if (this.playing?.piece === next) return;
+    this.playing?.stop();
+    const score = SCORES[next];
+    this.playing = { piece: next, since: ctx.currentTime, stop: score ? this.perform(score) : this.pad() };
+  }
+
+  /** Writes a score out a little ahead of the clock, bar by bar. */
+  private perform(score: (typeof SCORES)[string]): () => void {
+    const ctx = this.ctx!;
+    const [dry, wet] = [ctx.createGain(), ctx.createGain()];
+    dry.connect(this.out);
+    wet.connect(this.wet);
+    const band = new Band(ctx, dry, wet);
+    let [n, at] = [0, ctx.currentTime + 1.2];
+    const write = () => {
+      // A tab that slept has missed some bars. Pick up from here.
+      if (at < ctx.currentTime) at = ctx.currentTime + 0.1;
+      while (at < ctx.currentTime + 3) at += score(band, n++, at);
+    };
+    write();
+    const timer = setInterval(write, 500);
+    return () => {
+      clearInterval(timer);
+      for (const g of [dry, wet]) g.gain.setTargetAtTime(0, ctx.currentTime, 0.7);
+      setTimeout(() => [dry, wet].forEach((g) => g.disconnect()), 6000);
+    };
+  }
+
+  /** The first piece: four chords that breathe. */
+  private pad(): () => void {
     const ctx = this.ctx!;
     const chords = [[110, 164.8, 220, 277.2], [92.5, 138.6, 220, 277.2], [73.4, 146.8, 220, 329.6], [82.4, 164.8, 207.7, 246.9]];
     const filter = ctx.createBiquadFilter();
@@ -70,10 +122,16 @@ export class Sound {
       return { o, i };
     }));
     let at = 0;
-    setInterval(() => {
+    const timer = setInterval(() => {
       at = (at + 1) % chords.length;
       for (const { o, i } of voices) o.frequency.setTargetAtTime(chords[at]![i]!, ctx.currentTime, 1.6);
     }, 17000);
+    return () => {
+      clearInterval(timer);
+      level.gain.cancelScheduledValues(ctx.currentTime);
+      level.gain.setTargetAtTime(0, ctx.currentTime, 0.9);
+      for (const o of [breath, ...voices.map((v) => v.o)]) o.stop(ctx.currentTime + 7);
+    };
   }
 
   private note(freq: number, at: number, length: number, gain: number, type: OscillatorType = 'sine'): void {
@@ -189,6 +247,7 @@ export class Sound {
           [659.3, 880].forEach((f, i) => this.note(f, i * 0.1, 1, 0.05, 'triangle'));
           break;
         case 'work':
+        case 'statue':
         case 'crown':
           this.rumble(0, 4, 0.3, 900, 40);
           [110, 220, 277.2, 329.6, 440, 554.4].forEach((f, i) => this.note(f, 0.3 + i * 0.16, 5, 0.09, i < 2 ? 'sawtooth' : 'triangle'));

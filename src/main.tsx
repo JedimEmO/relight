@@ -10,6 +10,7 @@ import { defOf, gateAt, sectorIds } from './sim/nav';
 import { doing } from './ui/bits';
 import { unlocked } from './ui/goal';
 import { Hud } from './ui/hud';
+import { leaveHall } from './ui/finery';
 import { HoverCard } from './ui/hover';
 import { Labels } from './ui/labels';
 import './ui/style.css';
@@ -50,13 +51,23 @@ for (const type of ['pointerdown', 'keydown', 'wheel'] as const) {
 }
 
 game.tick((signals, quiet) => {
-  stage.react(game.world, signals, quiet || game.covered);
+  stage.react(game.world, signals, quiet || game.covered || game.hall !== null);
   if (quiet) return;
   sound.play(signals);
   // Hidden labels never finish their animation, so they would pile up.
-  if (director.active || game.covered) return;
+  if (director.active || game.covered || game.hall !== null) return;
   for (const s of signals) if (s.type === 'income') labels.float(s.x, s.y, s.amount);
 });
+
+/** Puts on, and plays, what the wardrobe says. */
+function dress(): void {
+  const look = game.look();
+  stage.dress(look);
+  sound.tune(look.music, game.wardrobe.shuffle && !game.wardrobe.trying ? game.wardrobe.tunes(game.world) : null);
+  document.body.classList.toggle('in-hall', game.hall !== null);
+}
+game.watch(dress);
+dress();
 
 /* ---------- steering ---------- */
 
@@ -131,6 +142,10 @@ window.addEventListener('keydown', (e) => {
   // Digits typed into a field are not shortcuts.
   if (e.target instanceof HTMLInputElement && e.target.type !== 'checkbox') return;
   if (e.target instanceof HTMLSelectElement) return;
+  if (game.hall !== null) {
+    if (e.key === 'Escape') leaveHall({ game, stage });
+    return;
+  }
   if (e.key === 'Escape') {
     if (game.storyOpen) game.storyOpen = false;
     else if (game.covered && (game.star || game.target)) game.star = game.target = null;
@@ -165,7 +180,7 @@ window.addEventListener('keydown', (e) => {
     if (e.key === 'm') stage.whole();
     else rig.look(0, -114, 440);
   }
-  const panel = unlocked(game.world)[Number(e.key) - 1];
+  const panel = unlocked(game)[Number(e.key) - 1];
   if (panel) game.open(panel);
 });
 
@@ -228,6 +243,11 @@ function frame(now: number): void {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   game.frame();
+  if (game.hall !== null) {
+    stage.drawHall(dt, game.hall, innerWidth > 1000 ? -170 : 0);
+    requestAnimationFrame(frame);
+    return;
+  }
   if (game.world.origin) document.body.classList.add('playing');
   const ring = game.hover ?? labels.hover;
   stage.hover = ring?.kind === 'sector' ? ring.id : null;

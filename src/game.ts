@@ -1,7 +1,8 @@
 import type { Span } from './sim/books';
 import { step } from './sim/step';
 import { recall, store } from './sim/save';
-import { remember } from './ui/endings';
+import { Wardrobe, type Look } from './foundation';
+import { portrait, remember } from './ui/endings';
 import { ORIGIN_IDS } from './sim/origins';
 import type { SectorId, Signal, VictoryId, WareId, World } from './sim/types';
 import { createWorld } from './sim/world';
@@ -16,7 +17,7 @@ export type Selection =
 /** What the book beside the economy panel is open at. */
 export type Page = { kind: 'ware'; id: WareId } | { kind: 'system'; id: SectorId; ware?: WareId } | { kind: 'company' };
 
-export type PanelId = 'company' | 'economy' | 'research' | 'powers' | 'navy' | 'endings';
+export type PanelId = 'company' | 'economy' | 'research' | 'powers' | 'navy' | 'endings' | 'finery';
 
 /**
  * A stretch of time to run through in one go: hours the player was gone, or a jump they asked for.
@@ -70,6 +71,12 @@ export class Game {
   target: SectorId | null = null;
   /** The table of every ship or station, beside the company panel. */
   roll: 'ships' | 'stations' | null = null;
+  /** What we have to wear, in this game and in all of them. */
+  readonly wardrobe = new Wardrobe();
+  /** The alcove we are looking at in the hall where finished games are kept, if we are there. */
+  hall: number | null = null;
+  /** Lamps the last ending brought by itself. */
+  merit = 0;
   /** 0..1 between the last tick and the next. */
   phase = 0;
   /** Things that happened because of a button, shown with the next tick. */
@@ -94,6 +101,12 @@ export class Game {
   /** Research and the fleet each have a chart of their own, over the map. */
   get covered(): boolean { return (this.panel === 'research' || this.panel === 'navy') && !!this.world.origin && !this.away && !this.won && !this.watching; }
 
+  /** What is on show now. Trying things on ends with the panel. */
+  look(): Look {
+    if (this.panel !== 'finery') this.wardrobe.trying = null;
+    return this.wardrobe.look(this.world);
+  }
+
   /** Opens the research chart at one star. */
   showStar(id: string): void {
     this.panel = 'research';
@@ -116,7 +129,7 @@ export class Game {
   open(panel: PanelId | null): void {
     this.panel = this.panel === panel ? null : panel;
     if (this.panel !== 'economy') this.ware = this.page = null;
-    this.roll = null;
+    this.roll = this.wardrobe.trying = null;
     // The charts take the whole window, so nothing on the map can stay picked.
     if (this.covered) this.selection = null;
     // A phone has room for one sheet.
@@ -220,7 +233,11 @@ export class Game {
     }
     for (const s of signals) if (s.type === 'victory') {
       this.won = s.id;
-      remember({ ending: s.id, origin: this.world.origin!, seconds: this.world.tick });
+      this.panel = this.roll = null;
+      const before = this.wardrobe.lamps;
+      remember(portrait(this.world, s.id));
+      this.wardrobe.refresh();
+      this.merit = this.wardrobe.lamps - before;
     }
     const { selection: s, world: w } = this;
     const gone = (s?.kind === 'ship' && !w.ships.some((x) => x.id === s.id)) || (s?.kind === 'station' && !w.stations.some((x) => x.id === s.id));

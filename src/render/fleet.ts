@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { FACTIONS, TUNING } from '../sim/data';
 import { gateAt } from '../sim/nav';
 import type { FactionId, Ship, World } from '../sim/types';
+import { PAINTS, WAKES } from './looks';
 import { brood, bulker, corsair, courier, cruiser, cutter, destroyer, drone, freighter, frigate, hauler, lancer, tanker, tender } from './models';
 
 const MAX = 260;
@@ -59,6 +60,8 @@ export class Fleet {
   private beamPos = new Float32Array(MAX * 4 * 3);
   private beamCol = new Float32Array(MAX * 4 * 3);
   private lastTrail = 0;
+  private paint = PAINTS.bare!;
+  private wake = WAKES.plain!;
 
   constructor(hullMaterial: THREE.Material, glowMaterial: THREE.Material) {
     this.meshes = {} as typeof this.meshes;
@@ -95,6 +98,13 @@ export class Fleet {
       m.renderOrder = 5;
       this.group.add(m);
     }
+  }
+
+  /** What the player's ships wear. Everybody else keeps to a tint and a plain wake. */
+  dress(hull: string, wake: string): void {
+    LIVERY.player.glow.set(FACTIONS.player.color);
+    this.paint = PAINTS[hull] ?? PAINTS.bare!;
+    this.wake = WAKES[wake] ?? WAKES.plain!;
   }
 
   /** Takes a new tick's positions as the next points to glide to. */
@@ -148,6 +158,7 @@ export class Fleet {
     let slot = 0;
     let beam = 0;
     const hullColor = new THREE.Color();
+    const c = new THREE.Color();
 
     for (const v of this.views.values()) {
       const [t2, t3] = [t * t, t * t * t];
@@ -183,8 +194,9 @@ export class Fleet {
       const colors = LIVERY[v.owner];
       pair.hull.setMatrixAt(i, m);
       pair.glow.setMatrixAt(i, m);
+      const lights = mine ? this.paint(colors.glow, v.heading, time, colors.hull) : 1;
       pair.hull.setColorAt(i, hullColor.copy(colors.hull).multiplyScalar(1 + v.hurt * 3));
-      pair.glow.setColorAt(i, hullColor.copy(colors.glow).multiplyScalar(v.jumping ? 3 : 0.55 + Math.min(1, speed / 9) * 0.7));
+      pair.glow.setColorAt(i, hullColor.copy(colors.glow).multiplyScalar(lights * (v.jumping ? 3 : 0.55 + Math.min(1, speed / 9) * 0.7)));
 
       // Trail: a flat ribbon tapering back from the engines.
       const width = grow * (mine ? 0.42 : 0.3) * (v.jumping ? 2 : 1);
@@ -197,13 +209,12 @@ export class Fleet {
         const [cx, cz] = k === 0 ? [px, pz] : [v.trail[k * 2]! + ox, v.trail[k * 2 + 1]! + oz];
         const d = Math.hypot(px - cx, pz - cz);
         if (d > 0.02) [sx, sz] = [-(pz - cz) / d, (px - cx) / d];
-        const fade = 1 - k / (TRAIL - 1);
+        const wide = (mine ? this.wake : WAKES.plain!)(k / (TRAIL - 1), time, v.id, colors.glow, c);
         const at = (slot * TRAIL + k) * 6;
-        const half = width * fade;
+        const half = width * wide;
         this.trailPos.set([cx + sx * half, v.y, cz + sz * half, cx - sx * half, v.y, cz - sz * half], at);
-        const c = colors.glow;
-        const f = fade * fade * power;
-        this.trailCol.set([c.r * f, c.g * f, c.b * f, c.r * f, c.g * f, c.b * f], at);
+        c.multiplyScalar(power);
+        this.trailCol.set([c.r, c.g, c.b, c.r, c.g, c.b], at);
         [px, pz] = [cx, cz];
       }
       slot++;
@@ -218,13 +229,13 @@ export class Fleet {
         const half = (v.kind === 'destroyer' || v.kind === 'brood' ? 0.24 : 0.12) * grow;
         const [ux, uz] = [(-fz / len) * half, (fx / len) * half];
         const [y1, y2] = [v.y + (foe.y - v.y) * a, v.y + (foe.y - v.y) * b];
-        const c = colors.glow;
+        const { r, g, b: blue } = colors.glow;
         const at = beam * 12;
         this.beamPos.set([
           v.x + fx * a + ux, y1, v.z + fz * a + uz, v.x + fx * a - ux, y1, v.z + fz * a - uz,
           v.x + fx * b + ux, y2, v.z + fz * b + uz, v.x + fx * b - ux, y2, v.z + fz * b - uz,
         ], at);
-        this.beamCol.set([0, 0, 0, 0, 0, 0, c.r * 6 + 1, c.g * 6 + 1, c.b * 6 + 1, c.r * 6 + 1, c.g * 6 + 1, c.b * 6 + 1], at);
+        this.beamCol.set([0, 0, 0, 0, 0, 0, r * 6 + 1, g * 6 + 1, blue * 6 + 1, r * 6 + 1, g * 6 + 1, blue * 6 + 1], at);
         beam++;
       }
     }

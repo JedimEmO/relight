@@ -30,6 +30,12 @@ export class Kit {
     return this;
   }
 
+  /** Another kit's parts with its lights out. */
+  addHull(other: Kit): this {
+    for (const g of other.plated) this.plated.push(g.clone());
+    return this;
+  }
+
   build(): { hull: THREE.BufferGeometry; glow: THREE.BufferGeometry } {
     return { hull: merge(this.plated), glow: merge(this.lit) };
   }

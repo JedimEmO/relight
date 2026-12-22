@@ -18,6 +18,7 @@ import { clock, count, Meter, num, Sure, visit, type Ctx } from './bits';
 import { Begin } from './begin';
 import { Ledger } from './economy';
 import { ENDINGS } from './endings';
+import { Endow, HallView, enterHall } from './finery';
 import { goalFor, unlocked, type Goal } from './goal';
 import { Sign, type SignId } from './icons';
 import { Inspector } from './inspect';
@@ -32,6 +33,7 @@ export function Hud({ watch, ...ctx }: Ctx & { watch: () => void }) {
   const { game, stage } = ctx;
   const [, redraw] = useState(0);
   useEffect(() => game.watch(() => redraw((n) => n + 1)), []);
+  if (game.hall !== null) return <HallView {...ctx} />;
   if (!game.world.origin) return <Begin {...ctx} />;
   if (game.away) return <AwayCard {...ctx} />;
   if (game.watching) return <Caption key={game.watching.title} {...game.watching} />;
@@ -153,7 +155,7 @@ function Rail({ game, stage, sound, goal, watch }: Ctx & { goal: Goal | null; wa
   const w = game.world;
   return (
     <nav class="rail" aria-label="Panels">
-      {unlocked(w).map((id, i) => {
+      {unlocked(game).map((id, i) => {
         const [n, why] = badge(w, id);
         const on = game.panel === id;
         return (
@@ -238,7 +240,8 @@ function News({ game, stage }: Ctx) {
 /* ---------- endings ---------- */
 
 
-function Victory({ game, id }: Ctx & { id: VictoryId }) {
+function Victory({ id, ...ctx }: Ctx & { id: VictoryId }) {
+  const { game } = ctx;
   const w = game.world;
   const [title, text] = ENDINGS[id];
   return (
@@ -250,7 +253,14 @@ function Victory({ game, id }: Ctx & { id: VictoryId }) {
         <div><dt>Deliveries</dt><dd>{num(w.stats.trips)}</dd></div>
         <div><dt>Systems held</dt><dd>{heldBy(w, 'player').length}</dd></div>
       </dl>
-      <button class="act solid" autoFocus onClick={() => { game.won = null; game.changed(); }}>Keep playing</button>
+      <div class="bequest">
+        <p>{game.merit > 0 && <b class="call">The foundation gets {count(game.merit, 'lamp')} for this. </b>}{w.credits >= 10_000 && <>What to do with {num(w.credits)} credits? Give them away, and they buy things we keep in every game to come.</>}</p>
+        <Endow {...ctx} />
+      </div>
+      <div class="ways">
+        <button class="act solid" autoFocus onClick={() => { game.won = null; game.changed(); }}>Keep playing</button>
+        <button class="act" onClick={() => enterHall(ctx)}>Visit the hall</button>
+      </div>
     </section>
   );
 }
