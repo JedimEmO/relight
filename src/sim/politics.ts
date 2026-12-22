@@ -1,10 +1,11 @@
 import { DIG, FACTIONS, POWERS, TEMPER, TUNING, WARES, WARE_IDS } from './data';
 import { mark, spend } from './books';
-import { atWar, buys, fillOf, hostileTo, isPower, isSite, overrun, refresh, warsOf } from './economy';
+import { atWar, buys, fillOf, hostileTo, isPower, isSite, overrun, refresh, shiftStanding, warsOf } from './economy';
 import { report } from './events';
 import { defOf, nameOf } from './nav';
 import { pick, random } from './rng';
 import { TEMPERS } from './rulers';
+import { lore, spared, has } from './stars';
 import type { PowerId, RawId, Signal, World } from './types';
 import { heldBy } from './war';
 import { freeSlot, makeStation, yardOf } from './world';
@@ -58,7 +59,7 @@ function relations(w: World, signals: Signal[]): void {
       }
     } else {
       // With the Swarm loose, old quarrels cool.
-      r.heat += (w.hive.awake ? 0.25 : 0.75) * random(w) * 2 * TEMPER[r.a] * TEMPER[r.b] * TEMPERS[w.powers[r.a].ruler.temper].heat * TEMPERS[w.powers[r.b].ruler.temper].heat * (w.quirks.includes('grudge') ? 1.4 : 1);
+      r.heat += (w.hive.awake ? 0.25 : 0.75) * random(w) * 2 * TEMPER[r.a] * TEMPER[r.b] * TEMPERS[w.powers[r.a].ruler.temper].heat * TEMPERS[w.powers[r.b].ruler.temper].heat * (w.quirks.includes('grudge') ? 1.4 : 1) * spared(w, 'calm');
       r.heat = Math.max(0, r.heat);
       if (r.heat < 100) continue;
       r.heat = 100;
@@ -110,8 +111,8 @@ function contracts(w: World, signals: Signal[]): void {
   const { base, tier, name } = WARES[ware];
   const size = [0, 80, 60, 30][tier]! * (w.tick > 7200 ? 2 : 1);
   const need = Math.min(size, Math.floor(s.cap[ware] / 10) * 10);
-  const reward = Math.round((need * base * 0.9 + 400) / 50) * 50;
-  w.contracts.push({ id: w.nextId++, station: s.id, ware, need, got: 0, theirs: 0, reward, insight: 1 + tier, expires: w.tick + 1500 });
+  const reward = Math.round(((need * base * 0.9 + 400) * Math.max(0.2, 1 + lore(w, 'contract'))) / 50) * 50;
+  w.contracts.push({ id: w.nextId++, station: s.id, ware, need, got: 0, theirs: 0, reward, insight: 1 + tier + lore(w, 'lore'), expires: w.tick + 1500 });
   report(w, signals, 'trade', `${s.name} in ${nameOf(w, s.sector)} is short of ${name.toLowerCase()} and will pay a bonus for ${need}.`, s.sector);
 }
 
@@ -128,11 +129,12 @@ export function stepPolitics(w: World, signals: Signal[]): void {
     if (power.standing < 0 && !power.feud) power.standing = Math.min(0, power.standing + 0.4);
     // Friends forget, slowly.
     else if (power.standing > TUNING.trustedAt) power.standing -= 0.08;
+    if (has(w, 'darkpact')) shiftStanding(w, p, -0.15);
     // Court, clerks and pensions. Hoards shrink, so treasuries stay worth fighting over.
     power.treasury -= Math.max(0, power.treasury - 25000) * 0.03;
     // A war with the player wears on, faster with the shops shut.
     const was = power.strain;
-    power.strain = Math.max(0, power.strain + w.blockades.filter((id) => w.sectors[id]!.owner === p).length * 3.5
+    power.strain = Math.max(0, power.strain + w.blockades.filter((id) => w.sectors[id]!.owner === p).length * 3.5 * (1 + lore(w, 'strain'))
       // A court with nothing left but its palace thinks about it hard.
       + (hostileTo(w, p) && heldBy(w, p).length <= 1 ? 5 : 0) - (hostileTo(w, p) ? 0.5 : 2));
     if (hostileTo(w, p) && was < 100 && power.strain >= 100) report(w, signals, 'peace', `The ${FACTIONS[p].short} have had enough. They are asking what peace would cost.`);

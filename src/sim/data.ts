@@ -86,6 +86,9 @@ export const MODULES: Record<ModuleId, ModuleDef> = {
   civilyard: { name: 'Shipyard', about: 'Builds freighters and everything else that carries. Yours, or for sale.', cycle: 45, input: {}, output: {}, use: 'building', cost: 22000, alloy: 120, machinery: 10, buildable: true },
   depot: { name: 'Depot', about: 'Triples storage for everything handled here.', cycle: 0, input: {}, output: {}, use: 'industry', cost: 4000, alloy: 30, buildable: true },
   observatory: { name: 'Observatory', about: 'Watches the old sky. Earns insight, and half as much again with lenses.', cycle: 60, input: { circuits: 1 }, output: {}, extra: { lenses: 0.4 }, use: 'people', cost: 9000, alloy: 40, buildable: true },
+  laboratory: { name: 'Laboratory', about: 'Turns circuits and lenses into insight, three times what an observatory earns.', cycle: 60, input: { circuits: 5, lenses: 2.5 }, output: {}, use: 'people', cost: 24000, alloy: 80, machinery: 8, buildable: true },
+  exchange: { name: 'Trading floor', about: 'Takes 4% of every sale anybody else makes in its system.', cycle: 60, input: { circuits: 0.5 }, output: {}, use: 'people', cost: 15000, alloy: 60, buildable: true },
+  academy: { name: 'Academy', about: 'Pilots who work here and commanders posted to this system learn a little every minute.', cycle: 60, input: { food: 2, circuits: 0.5 }, output: {}, use: 'people', cost: 16000, alloy: 70, machinery: 4, buildable: true },
   bastion: { name: 'Bastion', about: 'Guns that hold a system without a fleet. Uses arms, and hits harder behind shield emitters.', cycle: 60, input: { arms: 0.5 }, output: {}, extra: { emitters: 0.15 }, use: 'war', cost: 10000, alloy: 80, buildable: true },
   drydock: { name: 'Drydock', about: 'Builds your own warships from delivered goods.', cycle: 90, input: {}, output: {}, use: 'war', cost: 12000, alloy: 80, machinery: 6, buildable: true },
   nest: { name: 'Nest', about: 'It grows.', cycle: 0, input: {}, output: {}, use: 'war', cost: 0, alloy: 0, buildable: false },
@@ -131,9 +134,39 @@ export const SIZES: { name: string; slots: number; level: number; credits: numbe
 ];
 
 export const WARSHIP_COST: Record<WarshipKind, { goods: Partial<Stock>; credits: number }> = {
+  cutter: { goods: { hulls: 4, arms: 3, fuel: 6, engines: 2 }, credits: 900 },
   frigate: { goods: { hulls: 9, arms: 6, fuel: 12, engines: 2 }, credits: 1500 },
+  lancer: { goods: { hulls: 9, arms: 10, fuel: 12, engines: 2, lenses: 3 }, credits: 2600 },
   destroyer: { goods: { hulls: 20, arms: 14, fuel: 20, engines: 5, emitters: 4 }, credits: 4500 },
+  tender: { goods: { hulls: 12, arms: 2, fuel: 20, engines: 3, machinery: 6 }, credits: 3000 },
+  cruiser: { goods: { hulls: 52, arms: 36, fuel: 45, engines: 12, emitters: 11 }, credits: 14000 },
 };
+export const WARSHIP_IDS = Object.keys(WARSHIP_COST) as WarshipKind[];
+/** Seconds on the slip. */
+export const WARSHIP_SECONDS: Record<WarshipKind, number> = { cutter: 45, frigate: 75, lancer: 90, destroyer: 130, tender: 90, cruiser: 280 };
+
+/** What each class is for. */
+export const CLASS: Partial<Record<ShipKind, { about: string; weight: number; big?: boolean }>> = {
+  cutter: { about: 'Quick and cheap. Tears up lancers, corsairs and drones, and barely scratches big ships.', weight: 0.6 },
+  frigate: { about: 'Good at everything, best at nothing.', weight: 1 },
+  lancer: { about: 'One great gun with a long reach. Made for destroyers, cruisers and broodships.', weight: 1.4 },
+  destroyer: { about: 'Breaks cutters and frigates. Fears lancers.', weight: 3, big: true },
+  tender: { about: 'Hardly a gun aboard. Mends the ships around it, even in a fight.', weight: 1.2 },
+  cruiser: { about: 'A fleet in one hull, and as slow as one.', weight: 8, big: true },
+  corsair: { about: '', weight: 0.9 },
+  drone: { about: '', weight: 0.5 },
+  brood: { about: '', weight: 3.5, big: true },
+};
+/** How much harder one class hits another. Whatever is missing counts as one. */
+export const VERSUS: Partial<Record<ShipKind, Partial<Record<ShipKind, number>>>> = {
+  cutter: { lancer: 1.8, corsair: 1.5, drone: 1.5, tender: 1.3, destroyer: 0.5, cruiser: 0.45, brood: 0.5 },
+  destroyer: { cutter: 1.5, frigate: 1.35, drone: 1.25, corsair: 1.3 },
+  lancer: { destroyer: 2.2, cruiser: 2.2, brood: 2.4, cutter: 0.5, drone: 0.6, corsair: 0.6 },
+  brood: { cutter: 1.2, frigate: 1.2 },
+};
+export const versus = (a: ShipKind, b: ShipKind) => VERSUS[a]?.[b] ?? 1;
+/** Hull a tender mends every second. */
+export const TENDS = 5;
 
 /** Spare parts every working module gets through in a minute. */
 const WEAR = 0.06;
@@ -166,8 +199,12 @@ export const SHIP_STATS: Record<ShipKind, { name: string; speed: number; hold: n
   courier: { name: 'Courier', speed: 21, hold: 24, hp: 45, dps: 0, range: 0 },
   tanker: { name: 'Tanker', speed: 10.5, hold: 150, hp: 90, dps: 0, range: 0 },
   bulker: { name: 'Bulk hauler', speed: 7.5, hold: 260, hp: 180, dps: 0, range: 0 },
+  cutter: { name: 'Cutter', speed: 17, hold: 0, hp: 65, dps: 4.6, range: 20 },
   frigate: { name: 'Frigate', speed: 12, hold: 0, hp: 100, dps: 6, range: 26 },
+  lancer: { name: 'Lancer', speed: 10, hold: 0, hp: 85, dps: 9, range: 44 },
   destroyer: { name: 'Destroyer', speed: 9, hold: 0, hp: 330, dps: 16, range: 34 },
+  tender: { name: 'Tender', speed: 11, hold: 0, hp: 170, dps: 1, range: 24 },
+  cruiser: { name: 'Cruiser', speed: 7.5, hold: 0, hp: 900, dps: 42, range: 38 },
   corsair: { name: 'Corsair', speed: 14, hold: 40, hp: 90, dps: 5, range: 20 },
   drone: { name: 'Drone', speed: 13, hold: 0, hp: 55, dps: 4, range: 20 },
   brood: { name: 'Broodship', speed: 7, hold: 0, hp: 480, dps: 17, range: 28 },
@@ -225,13 +262,15 @@ export const TUNING = {
   dominion: 12,
   dominionCities: 2,
   concordMinutes: 15,
+  /** Share of every sale around it that a trading floor keeps. */
+  floorCut: 0.04,
   /** Share of the galaxy's output that makes a monopoly. */
   exchange: 0.5,
   /** Credits a minute, times the square of how many stations there are to run. */
   overhead: 6,
   habitatTax: 260,
   /** Credits a minute for each player warship. */
-  navyPay: { frigate: 12, destroyer: 35 } as Record<WarshipKind, number>,
+  navyPay: { cutter: 7, frigate: 12, lancer: 18, destroyer: 35, tender: 15, cruiser: 90 } as Record<WarshipKind, number>,
 };
 
 export const PILOT_NAMES = ['Ansa Korr', 'Dov Teller', 'Imre Vance', 'Sefa Loun', 'Pell Okoro', 'Marit Hsu', 'Jonah Reck', 'Tamsin Ild', 'Bao Ferreira', 'Kit Osei', 'Runa Dahl', 'Emeka Strand', 'Lio Marsh', 'Vesna Hart', 'Oren Pike', 'Suri Blom', 'Hale Odum', 'Nadia Quill', 'Teo Marchetti', 'Wren Abara', 'Idris Kell', 'Noor Vasquez', 'Petra Lund', 'Cass Adeyemi', 'Juno Hartley', 'Milo Tran', 'Greta Solis', 'Femi Rourke', 'Alba Winter', 'Tove Nakamura', 'Rafi Stone', 'Ilse Moran'];

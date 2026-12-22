@@ -111,6 +111,82 @@ export function frigate(): Kit {
   return k;
 }
 
+/** A dart with two engines and one gun, and nowhere to sleep. */
+export function cutter(): Kit {
+  const k = new Kit()
+    .hull(wedge(3.4, 0.46, 0.12, 0.62, -0.05), PALE, { at: [0.5, 0, 0] })
+    .hull(box(0.9, 0.4, 0.5), DARK, { at: [-0.7, 0.24, 0] })
+    .glow(box(0.36, 0.08, 0.26), WINDOW, 2.6, { at: [0.2, 0.36, 0] })
+    .hull(tube(0.05, 1.5, 6), STEEL, { at: [1.8, -0.18, 0], turn: [0, 0, HALF] });
+  for (const z of [-1, 1]) {
+    k.hull(wedge(2, 0.1, 0.05, 0.5), STEEL, { at: [-0.5, 0, z * 0.75], turn: [z * 0.35, z * 0.6, 0] });
+    k.glow(box(1, 0.05, 0.06), LIVERY, 3, { at: [-0.9, 0.2, z * 1.05], turn: [0, z * 0.6, 0] });
+    k.hull(tube(0.2, 1.1, 10), DARK, { at: [-1.3, 0, z * 0.36], turn: [0, 0, HALF] });
+    k.glow(tube(0.17, 0.08, 10), LIVERY, 8, { at: [-1.9, 0, z * 0.36], turn: [0, 0, HALF] });
+  }
+  return k;
+}
+
+/** A gun with a ship round it. */
+export function lancer(): Kit {
+  const k = new Kit()
+    .hull(tube(0.2, 7.4, 10), DARK, { at: [1.3, 0, 0], turn: [0, 0, HALF] })
+    .hull(box(2.6, 0.7, 0.9), STEEL, { at: [-1.6, 0, 0] })
+    .hull(wedge(2.2, 0.5, 0.2, 0.6), PALE, { at: [-0.6, 0.5, 0] })
+    .glow(box(0.4, 0.1, 0.36), WINDOW, 2.2, { at: [-0.8, 0.72, 0] })
+    .glow(ball(0.2), LIVERY, 7, { at: [5.05, 0, 0] });
+  // Coils along the barrel, closer together towards the muzzle.
+  for (const [i, x] of [0.4, 1.7, 2.8, 3.7, 4.4].entries()) k.hull(ring(0.42 - i * 0.03, 0.09, 6, 18), PALE, { at: [x, 0, 0], turn: [0, HALF, 0] }).glow(ring(0.3, 0.04, 4, 18), LIVERY, 3.4, { at: [x + 0.12, 0, 0], turn: [0, HALF, 0] });
+  for (const z of [-1, 1]) {
+    k.hull(wedge(3.4, 0.14, 0.06, 0.7), DARK, { at: [-1.6, -0.05, z * 1], turn: [0, z * 0.25, 0] });
+    k.glow(tube(0.22, 0.08, 10), LIVERY, 6, { at: [-2.95, 0, z * 0.3], turn: [0, 0, HALF] });
+  }
+  return k;
+}
+
+/** A workshop that flies, with cranes folded along its back. */
+export function tender(): Kit {
+  const k = new Kit()
+    .hull(box(4.6, 0.8, 1.5), PALE)
+    .hull(wedge(1.6, 0.9, 0.4, 1.4, -0.05), STEEL, { at: [2.9, 0.05, 0] })
+    .hull(box(1.2, 1.1, 1.9), DARK, { at: [-2.6, 0, 0] })
+    .glow(box(0.1, 0.14, 1), WINDOW, 2.6, { at: [2.7, 0.5, 0] });
+  for (let i = 0; i < 3; i++) k.hull(tube(0.42, 1.6, 12), i % 2 ? STEEL : '#8fb7a4', { at: [-1.3 + i * 1.25, 0.6, 0], turn: [HALF, 0, 0] });
+  for (const z of [-1, 1]) {
+    k.hull(box(3.6, 0.16, 0.16), DARK, { at: [0.5, 0.95, z * 0.95], turn: [0, 0, 0.12] }).hull(box(0.16, 0.8, 0.16), DARK, { at: [2.25, 0.8, z * 0.95] });
+    k.glow(ball(0.13), '#8dffb8', 6, { at: [2.25, 0.4, z * 0.95] });
+    k.glow(box(3.2, 0.06, 0.08), LIVERY, 2.4, { at: [0, 0.1, z * 0.79] });
+    k.glow(tube(0.32, 0.1, 10), LIVERY, 5, { at: [-3.25, 0, z * 0.5], turn: [0, 0, HALF] });
+  }
+  return k;
+}
+
+/** Twelve hundred people, four decks of guns and a brass band. */
+export function cruiser(): Kit {
+  const k = new Kit()
+    .hull(wedge(15, 1.6, 0.6, 2.6, -0.12), STEEL, { at: [1.4, 0, 0] })
+    .hull(wedge(9.5, 1.3, 0.6, 1.9), PALE, { at: [-0.8, 1.25, 0] })
+    .hull(box(3, 1.4, 1.5), PALE, { at: [-2.4, 2.5, 0] })
+    .hull(box(1.4, 1.1, 1), STEEL, { at: [-2.9, 3.6, 0] })
+    .hull(box(3.4, 2.4, 4.2), DARK, { at: [-6.6, 0, 0] })
+    .hull(tube(0.08, 2.4, 6), DARK, { at: [-3.2, 5, 0] })
+    .glow(ball(0.16), LIVERY, 8, { at: [-3.2, 6.2, 0] })
+    .glow(box(0.1, 0.2, 1.3), WINDOW, 2.6, { at: [-0.85, 2.7, 0] })
+    .glow(box(0.1, 0.16, 0.8), WINDOW, 2.6, { at: [-2.15, 3.75, 0] });
+  for (const z of [-1, 1]) {
+    k.hull(wedge(9, 0.7, 0.25, 1.4), DARK, { at: [-2, -0.15, z * 2.3] });
+    k.hull(wedge(4.4, 0.24, 0.1, 1.5), STEEL, { at: [-5, 0.3, z * 3.5], turn: [0, z * 0.3, 0] });
+    k.glow(box(7, 0.08, 0.1), LIVERY, 2.6, { at: [-1.6, 0.32, z * 2.62] });
+    for (let i = 0; i < 6; i++) if (i % 4) k.glow(box(0.5, 0.12, 0.06), WINDOW, 2, { at: [-4 + i * 1.3, 1.35, z * 1.06] });
+    for (const x of [-0.4, 2.2, 4.6]) {
+      k.hull(tube(0.5, 0.42, 10), DARK, { at: [x, 1, z * 1.15] });
+      for (const s of [-0.16, 0.16]) k.hull(tube(0.09, 2, 6), PALE, { at: [x + 1.1, 1.14, z * 1.15 + s], turn: [0, 0, HALF] });
+    }
+    for (const [y, d] of [[0.55, 1.35], [-0.55, 1.35], [0, 0.4]] as const) k.glow(tube(0.46, 0.12, 12), LIVERY, 6, { at: [-8.36, y, z * d], turn: [0, 0, HALF] });
+  }
+  return k;
+}
+
 export function destroyer(): Kit {
   const k = new Kit()
     .hull(wedge(8.4, 1.1, 0.5, 2, -0.1), STEEL, { at: [0.6, 0, 0] })
@@ -385,6 +461,38 @@ const MODULE: Record<ModuleId, () => Kit> = {
     for (const z of [-1.7, 1.7]) k.hull(box(5.6, 0.26, 0.26), RUST, { at: [0.8, 1.7, z] }).glow(ball(0.16), '#bfe4ff', 6, { at: [z * 0.9, 1.45, z] });
     return k;
   },
+  /** Racks of glass, and something bright they are arguing about. */
+  laboratory() {
+    const k = new Kit().hull(tube(2.7, 1, 6), DARK, { at: [0, -0.5, 0] }).hull(tube(2.3, 0.7, 6), PALE, { at: [0, 0.3, 0] });
+    k.glow(ball(0.75), '#b9a4ff', 3.4, { at: [0, 1.9, 0] });
+    for (let i = 0; i < 3; i++) k.hull(ring(1.5 + i * 0.32, 0.08, 6, 36), i % 2 ? STEEL : PALE, { at: [0, 1.9, 0], turn: [0.4 + i * 1.05, i * 0.7, 0] });
+    for (let i = 0; i < 6; i++) {
+      const a = ((i + 0.5) / 6) * Math.PI * 2;
+      const at = (y: number): [number, number, number] => [Math.cos(a) * 2.7, y, Math.sin(a) * 2.7];
+      k.hull(tube(0.42, 1.9, 10), i % 2 ? STEEL : PALE, { at: at(0.35) }).hull(ball(0.42), i % 2 ? STEEL : PALE, { at: at(1.3) });
+      k.glow(box(0.1, 0.9, 0.3), i % 2 ? '#8fc4ff' : '#b9a4ff', 2.6, { at: [Math.cos(a) * 3.12, 0.4, Math.sin(a) * 3.12], turn: [0, -a, 0] });
+    }
+    return k;
+  },
+  /** A round hall with a board outside that everybody can read. */
+  exchange() {
+    const k = new Kit().hull(tube(2.9, 0.9, 28), PALE).hull(tube(2.3, 1.1, 28, 2), STEEL, { at: [0, 0.9, 0] }).hull(tube(0.9, 1.2, 14, 0.5), PALE, { at: [0, 1.9, 0] }).glow(ball(0.3), '#ffd27a', 6, { at: [0, 2.7, 0] });
+    windows(k, 2.93, 0.05, 26);
+    for (const [i, a] of [-0.75, 0, 0.75].entries()) {
+      const [x, z] = [Math.cos(a) * 4, Math.sin(a) * 4];
+      k.hull(box(0.2, 2.1, 2.3), DARK, { at: [x, 1, z], turn: [0, -a, 0] }).hull(box(1.4, 0.16, 0.2), DARK, { at: [x * 0.82, 0, z * 0.82], turn: [0, -a, 0] });
+      for (let n = 0; n < 5; n++) k.glow(box(0.08, 0.13, 0.7 + ((n * 7 + i * 3) % 5) * 0.24), n % 3 ? '#ffd27a' : '#8dffb8', 2.6, { at: [Math.cos(a) * 4.14, 0.3 + n * 0.36, Math.sin(a) * 4.14], turn: [0, -a, 0] });
+    }
+    return k;
+  },
+  /** A parade ground, a mast and three hulls to practise on. */
+  academy() {
+    const k = new Kit().hull(box(5.4, 0.4, 4.6), DARK, { at: [0.8, -0.3, 0] }).hull(box(1.9, 1.7, 4), PALE, { at: [-1, 0.7, 0] }).hull(box(1.2, 0.7, 2.2), STEEL, { at: [-1, 1.9, 0] });
+    for (let i = 0; i < 5; i++) if (i !== 2) k.glow(box(0.1, 0.3, 0.42), WINDOW, 2, { at: [-0.02, 0.8, -1.5 + i * 0.75] });
+    k.hull(tube(0.07, 4, 6), PALE, { at: [-1, 4, 0] }).glow(ball(0.2), '#ff7350', 7, { at: [-1, 6, 0] });
+    for (const z of [-1.3, 0, 1.3]) k.add(cutter(), { at: [2.2, 0.25, z], turn: [0, 0, 0.05], scale: 0.42 });
+    return k.glow(box(4.8, 0.07, 0.09), '#ff7350', 2.4, { at: [1, -0.06, 2.24] }).glow(box(4.8, 0.07, 0.09), '#ff7350', 2.4, { at: [1, -0.06, -2.24] });
+  },
   observatory() {
     const k = new Kit().hull(tube(1.7, 2, 18), STEEL).hull(ball(1.75), PALE, { at: [0, 1.1, 0] });
     k.hull(tube(2.5, 0.9, 28, 0.6), PALE, { at: [2.6, 1.9, 0], turn: [0, 0, 1.1] });
@@ -416,7 +524,7 @@ const MODULE: Record<ModuleId, () => Kit> = {
 
 /** Where modules go: opposite each other first, so a small station still looks finished, then outwards. */
 const BERTHS: [turn: number, out: number][] = [
-  [0, 9.4], [Math.PI, 9.4], [HALF, 9.4], [-HALF, 9.4], [HALF / 2, 13], [Math.PI + HALF / 2, 13], [Math.PI - HALF / 2, 13], [-HALF / 2, 13], [0, 18], [Math.PI, 18],
+  [0, 9.4], [Math.PI, 9.4], [HALF, 9.4], [-HALF, 9.4], [HALF / 2, 13], [Math.PI + HALF / 2, 13], [Math.PI - HALF / 2, 13], [-HALF / 2, 13], [0, 18], [Math.PI, 18], [HALF, 18], [-HALF, 18], [HALF / 2, 21], [Math.PI + HALF / 2, 21],
 ];
 
 export function station(modules: { id: ModuleId; mark?: number }[], livery: string, size = 0): Kit {

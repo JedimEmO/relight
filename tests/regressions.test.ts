@@ -64,7 +64,7 @@ describe('drydocks', () => {
     for (const id of ['drydock', 'drydock'] as const) s.modules.push({ id, progress: 0, running: false });
     refresh(w, s);
     w.credits = 1e6;
-    expect(cmd.orderWarship(w, s.id, 'frigate')).toBeNull();
+    expect(cmd.orderWarships(w, 'frigate')).toBeNull();
     Object.assign(s.stock, { hulls: 18, arms: 12, fuel: 24, engines: 4 });
     run(w, MODULES.drydock.cycle * 2);
     expect(cmd.navyShips(w)).toHaveLength(1);

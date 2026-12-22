@@ -6,7 +6,7 @@ import { holdOf } from '../src/sim/tech';
 import type { ModuleId, World } from '../src/sim/types';
 import { createWorld, freeSlot, makeStation } from '../src/sim/world';
 import { commission, missing, orderPrice, pending, salePrice, voidOrders } from '../src/sim/yards';
-import { established, run } from './helpers';
+import { established, know, run } from './helpers';
 
 const shop = (w: World, modules: ModuleId[], sector = 'lantern') => makeStation(w, 'Shop', 'player', sector, freeSlot(w, sector)!, modules);
 const forge = (w: World) => w.stations.find((s) => s.name === 'Tinker’s Forge')!;
@@ -18,7 +18,7 @@ describe('ordering a ship', () => {
     const s = forge(w);
     s.queue = [];
     const [plate, price] = [s.stock.hulls, orderPrice(w, s, 'freighter')];
-    expect(cmd.orderShip(w, 'freighter', undefined, s.id)).toBeNull();
+    expect(cmd.orderShips(w, 'freighter', 1, { yard: s.id })).toBeNull();
     expect(w.credits).toBe(20000 - price);
     expect(cmd.playerShips(w)).toHaveLength(1);
     run(w, 2);
@@ -33,7 +33,7 @@ describe('ordering a ship', () => {
     const s = forge(w);
     s.queue = [];
     s.stock.engines = 0;
-    cmd.orderShip(w, 'freighter', undefined, s.id);
+    cmd.orderShips(w, 'freighter', 1, { yard: s.id });
     for (let i = 0; i < 90; i++) { s.stock.engines = 0; run(w, 1); }
     expect(cmd.playerShips(w)).toHaveLength(1);
     expect(missing(s).engines).toBe(1);
@@ -54,11 +54,14 @@ describe('ordering a ship', () => {
   it('leaves the unusual hulls and the fittings to yards of your own', () => {
     const w = established();
     w.credits = 1e6;
-    expect(cmd.orderShip(w, 'tanker', undefined, forge(w).id)).not.toBeNull();
-    expect(cmd.orderShip(w, 'freighter', 'tuned', forge(w).id)).not.toBeNull();
+    expect(cmd.orderShips(w, 'tanker', 1, { yard: forge(w).id })).not.toBeNull();
+    expect(cmd.orderShips(w, 'freighter', 1, { fit: 'tuned', yard: forge(w).id })).not.toBeNull();
     const s = shop(w, ['civilyard']);
     for (const k of WARE_IDS) s.stock[k] = s.cap[k];
-    expect(cmd.orderShip(w, 'tanker', 'racks', s.id)).toBeNull();
+    expect(cmd.orderShips(w, 'tanker', 1, { yard: s.id })).toMatch(/Learn/);
+    know(w, 'tankers', 'racks');
+    w.tech = w.tech.filter((id) => id !== 'holds');
+    expect(cmd.orderShips(w, 'tanker', 1, { fit: 'racks', yard: s.id })).toBeNull();
     run(w, CIVIL.tanker.seconds + 5);
     const ship = w.ships.find((x) => x.owner === 'player' && x.kind === 'tanker')!;
     expect(holdOf(w, ship)).toBe(188);
@@ -69,8 +72,9 @@ describe('ordering a ship', () => {
   it('gives the money back when the yard changes hands', () => {
     const w = established();
     const s = shop(w, ['civilyard']);
+    know(w, 'couriers');
     const before = w.credits;
-    cmd.orderShip(w, 'courier', undefined, s.id);
+    cmd.orderShips(w, 'courier', 1, { yard: s.id });
     expect(w.credits).toBeLessThan(before);
     voidOrders(w, s);
     expect(w.credits).toBeCloseTo(before);
@@ -92,7 +96,7 @@ describe('a yard that is open to others', () => {
       run(w, 1);
     }
     expect(w.stats.sold).toBe(1);
-    expect(w.till.ships - before).toBe(salePrice('freighter'));
+    expect(w.till.ships - before).toBe(salePrice(w, 'freighter'));
   });
 
   it('sends everybody away when it closes', () => {
@@ -121,9 +125,9 @@ describe('what a station yields', () => {
     expect(available(s, 'ore')).toBeGreaterThan(0);
     w.insight = 1000;
     const before = netFlow(s, 'ore');
-    w.tech.push('lean');
-    for (const id of ['holds', 'prefab', 'annex', 'drills'] as const) cmd.research(w, id);
-    if (w.tech.includes('drills')) expect(netFlow(s, 'ore')).toBeGreaterThan(before);
+    know(w, 'lean');
+    expect(cmd.research(w, 'pumps')).toBeNull();
+    expect(netFlow(s, 'ore')).toBeGreaterThan(before);
   });
 
   it('runs a tenth faster on spares', () => {

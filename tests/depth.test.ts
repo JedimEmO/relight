@@ -13,7 +13,7 @@ import type { World } from '../src/sim/types';
 import { heldBy } from '../src/sim/war';
 import { createWorld, freeSlot, makeShip, makeStation, quirksOf } from '../src/sim/world';
 import { leaning } from '../src/ui/goal';
-import { established, run, supply } from './helpers';
+import { established, know, run, supply } from './helpers';
 
 /** A system of the player's with homes in it, and shelves that never empty. */
 function settled(w: World, homes = 3): string {
@@ -96,6 +96,7 @@ describe('wings', () => {
   it('raids take cargo, not ships, and are noticed', () => {
     const w = established();
     w.quirks = [];
+    know(w, 'raids');
     const id = front(w, 'compact');
     navy(w, 3);
     const wing = w.navy.wings[0]!;
@@ -115,6 +116,7 @@ describe('wings', () => {
   it('a blockade shuts the stations there, and wears a power down until it signs', () => {
     const w = established();
     const id = front(w, 'choir');
+    know(w, 'blockades');
     cmd.declareFeud(w, 'choir', []);
     // Nobody else may take the system first.
     const calm = () => { for (const r of w.relations) Object.assign(r, { war: false, heat: 0 }); };
@@ -192,6 +194,7 @@ describe('rulers and treaties', () => {
 
   it('an embargo keeps the pilots away from one power and pleases the other', () => {
     const w = established();
+    know(w, 'embargo');
     const { foe } = draft(w, 'compact', 'embargo');
     expect(cmd.sign(w, 'compact', 'embargo')).toBeNull();
     const shop = w.stations.find((s) => s.owner === foe)!;
@@ -289,6 +292,7 @@ describe('great works', () => {
   const city = () => {
     const w = established(9);
     settled(w, 6);
+    know(w, 'works');
     w.colonies.north = { people: 80, fed: 1, joy: 0, health: 0, focus: 'market', governor: null };
     w.credits = 1e6;
     return w;

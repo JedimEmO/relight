@@ -6,9 +6,9 @@ import { chartOf, hops } from '../src/sim/nav';
 import { buyoutPrice, rivalShips, rivalStations, worth } from '../src/sim/rival';
 import { STORIES } from '../src/sim/stories';
 import { pack, unpack } from '../src/sim/save';
-import { refineCost, saleBonus } from '../src/sim/tech';
+import { lore, starCost } from '../src/sim/stars';
 import { createWorld, makeShip } from '../src/sim/world';
-import { established, run, supply } from './helpers';
+import { established, know, run, supply } from './helpers';
 
 const GATE = 'lantern|hollow';
 
@@ -170,18 +170,17 @@ describe('an older save', () => {
   });
 });
 
-describe('refinements', () => {
-  it('open when a branch is finished, cost more each time, and add the same', () => {
-    const w = established(4);
-    w.insight = 1000;
-    expect(cmd.refine(w, 'Trade')).not.toBeNull();
-    w.tech.push('holds', 'drives', 'brokers', 'ledgers');
-    const [cost, bonus] = [refineCost(w, 'Trade'), saleBonus(w)];
-    expect(cmd.refine(w, 'Trade')).toBeNull();
-    expect(w.insight).toBe(1000 - cost);
-    expect(refineCost(w, 'Trade')).toBeGreaterThan(cost);
-    expect(saleBonus(w) - bonus).toBeCloseTo(0.02);
-    expect(cmd.refine(w, 'War')).not.toBeNull();
+describe('stars without end', () => {
+  it('can be lit again and again, for more each time', () => {
+    const w = established();
+    w.insight = 1e6;
+    expect(cmd.research(w, 'endless-trade')).not.toBeNull();
+    know(w, 'oneledger', 'manners', 'roof', 'sparks');
+    const [cost, more] = [starCost(w, 'endless-trade'), lore(w, 'sale')];
+    expect(cmd.research(w, 'endless-trade')).toBeNull();
+    expect(w.insight).toBeCloseTo(1e6 - cost);
+    expect(starCost(w, 'endless-trade')).toBeGreaterThan(cost);
+    expect(lore(w, 'sale')).toBeCloseTo(more + 0.02);
   });
 });
 
@@ -231,6 +230,8 @@ describe('the other company', () => {
     run(w, 3600);
     const [ships, stations] = [rivalShips(w).length, rivalStations(w).length];
     const [mine, homes] = [cmd.playerShips(w).length, cmd.playerStations(w).length];
+    expect(cmd.buyRival(w)).toMatch(/Learn/);
+    know(w, 'buyout');
     w.credits = buyoutPrice(w) - 1;
     expect(cmd.buyRival(w)).not.toBeNull();
     w.credits = buyoutPrice(w) + 1000;

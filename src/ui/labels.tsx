@@ -3,7 +3,7 @@ import type { Sound } from '../audio/sound';
 import type { Game, Selection } from '../game';
 import type { Stage } from '../render/stage';
 import { scoutable, shipById } from '../sim/commands';
-import { FACTIONS, WARES } from '../sim/data';
+import { FACTIONS, WARES, isWarship } from '../sim/data';
 import { askPrice, available, bidPrice, chartFor, isSite, mayTrade, room } from '../sim/economy';
 import { defOf, gateAt, nameOf, pathTo, sectorIds } from '../sim/nav';
 import { stationById } from '../sim/ships';
@@ -240,7 +240,7 @@ export class Labels {
         let el = this.marks.get(v.id);
         if (!el) {
           el = document.createElement('div');
-          el.className = v.kind === 'frigate' || v.kind === 'destroyer' ? 'flag war' : 'flag';
+          el.className = isWarship(v.kind) ? 'flag war' : 'flag';
           this.root.append(el);
           this.marks.set(v.id, el);
         }

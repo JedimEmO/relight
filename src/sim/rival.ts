@@ -67,7 +67,7 @@ export function stepRival(w: World, signals: Signal[]): void {
     // One order at a time, paid for when it leaves the slip. The pilot costs more with every ship.
     const kind: CivilKind = fleet > 4 && fleet % 3 === 0 ? 'hauler' : 'freighter';
     const pilot = TUNING.pilotCost * fleet ** TUNING.growth;
-    if (fleet > ships.length || rival.credits < (salePrice(kind) + pilot) * 1.15 || !commission(w, 'rival', kind)) return;
+    if (fleet > ships.length || rival.credits < (salePrice(w, kind) + pilot) * 1.15 || !commission(w, 'rival', kind)) return;
     rival.credits -= pilot;
     if (fleet + 1 === 4 || fleet + 1 === MOST_SHIPS) report(w, signals, 'rival', `Palehand & Daughters have ordered ship number ${fleet + 1}.`);
     return;

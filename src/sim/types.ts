@@ -9,7 +9,7 @@ export type SectorId = string;
 export type ModuleId =
   | 'mine' | 'harvester' | 'quarry' | 'skimmer' | 'lode' | 'smelter' | 'refinery' | 'farm' | 'polymer' | 'fab' | 'lens'
   | 'foundry' | 'platers' | 'machine' | 'engine' | 'emitter' | 'clinic' | 'atelier'
-  | 'habitat' | 'shipyard' | 'civilyard' | 'depot' | 'observatory' | 'bastion' | 'drydock' | 'nest';
+  | 'habitat' | 'shipyard' | 'civilyard' | 'depot' | 'observatory' | 'laboratory' | 'exchange' | 'academy' | 'bastion' | 'drydock' | 'nest';
 
 export type Stock = Record<WareId, number>;
 export interface Vec { x: number; y: number }
@@ -99,12 +99,14 @@ export interface Project {
   got: Partial<Stock>;
 }
 
-export type WarshipKind = 'frigate' | 'destroyer';
+export type WarshipKind = 'cutter' | 'frigate' | 'lancer' | 'destroyer' | 'tender' | 'cruiser';
 export type CivilKind = 'courier' | 'freighter' | 'tanker' | 'hauler' | 'bulker';
 /** The one thing a yard can do to a hull before it leaves. */
 export type FitId = 'tuned' | 'racks' | 'shielded';
 /** A ship somebody wants. `paid` is what changed hands for it, and goes back if the yard is lost. */
-export interface Order { id: number; kind: WarshipKind | CivilKind; fit?: FitId; for: FactionId; paid: number }
+export interface Order { id: number; kind: WarshipKind | CivilKind; fit?: FitId; for: FactionId; paid: number; task?: Task }
+/** What a ship of the player's does as soon as it is built. A freighter with a task comes with a pilot. */
+export interface Task { post?: number; order?: PilotOrder; wing?: number }
 
 export interface Station {
   id: number;
@@ -130,6 +132,10 @@ export interface Station {
   size?: number;
   manager?: Manager;
   policy?: PolicyId;
+  /** How many workers the manager keeps here, and of what kind. They order the missing ones themselves. */
+  roster?: { kind: CivilKind; n: number };
+  /** What this station adds to its asking prices. Worked out by `refresh`. Missing means one. */
+  markup?: number;
 }
 
 export type PathNode =
@@ -280,9 +286,13 @@ export interface Stats {
 
 /* ---------- the player's fleet ---------- */
 
-export type WingOrder = 'guard' | 'escort' | 'blockade' | 'raid';
+export type WingOrder = 'guard' | 'defend' | 'escort' | 'raid' | 'blockade' | 'campaign';
+/** How long ships of a wing stay in a fight. */
+export type StanceId = 'careful' | 'steady' | 'bitter';
+export type DrillId = 'broadside' | 'screen' | 'forced' | 'plunder' | 'quarter' | 'storm' | 'pack' | 'anvil' | 'marksman' | 'surgeon' | 'lamplighter' | 'homeguard';
 export type KnackId = 'bold' | 'careful' | 'thrifty' | 'hunter';
-export interface Commander { name: string; knack: KnackId; xp: number }
+/** `offers` is two choices to a level, known from the first day. */
+export interface Commander { name: string; knack: KnackId; xp: number; offers: [DrillId, DrillId][]; drills: DrillId[] }
 export interface Wing {
   id: number;
   name: string;
@@ -294,6 +304,31 @@ export interface Wing {
   /** Tick before which it will not board another ship. */
   restUntil: number;
   prizes: number;
+  stance: StanceId;
+  /** What the wing should consist of. */
+  roll: Partial<Record<WarshipKind, number>>;
+  /** Drydocks replace whatever is missing from the roll, as long as there is money. */
+  refill: boolean;
+  /** Who a campaign is against, and whether the wing is gathering for the next step or on its way. */
+  foe?: PowerId | 'swarm';
+  phase?: 'gather' | 'advance';
+}
+
+/** A fight the player's warships were in. `ours` and `theirs` count hulls that went in and that were lost. */
+export interface Battle {
+  id: number;
+  sector: SectorId;
+  foe: FactionId;
+  from: number;
+  /** Tick of the last shot. */
+  last: number;
+  over: boolean;
+  won?: boolean;
+  wings: string[];
+  ours: { sent: Partial<Record<ShipKind, number>>; lost: Partial<Record<ShipKind, number>> };
+  theirs: { sent: Partial<Record<ShipKind, number>>; lost: Partial<Record<ShipKind, number>> };
+  /** Ids of everyone seen so far, while it lasts. */
+  seen: number[];
 }
 
 /** Things that are true of one galaxy and not of the next. */
@@ -332,8 +367,10 @@ export interface World {
   credits: number;
   insight: number;
   tech: string[];
-  /** Times each finished branch of research has been refined. */
+  /** Times the last star of each constellation has been lit. */
   refined: Record<string, number>;
+  /** Stars to light next, in order. A fork that has been decided reads `id:0` or `id:1`. */
+  plan: string[];
   sectors: Record<SectorId, Sector>;
   stations: Station[];
   ships: Ship[];
@@ -353,6 +390,8 @@ export interface World {
   rival: { credits: number; bought: boolean };
   /** The player's warships. There is always at least one wing. */
   navy: { supply: number; wings: Wing[] };
+  /** The latest fights, oldest first. */
+  battles: Battle[];
   /** Enemy systems no trade gets into or out of. */
   blockades: SectorId[];
   /** `loot` is what the haven holds, in credits. */

@@ -5,10 +5,10 @@ import {
   askPrice, bidPrice, chartFor, creditDelivery, emptyStock, findDeals, isPower, mayTrade, openChart, projectGap, purse, refresh, room, type Deal,
 } from './economy';
 import { report } from './events';
-import { defOf, gateAt, hops, nameOf, pathTo, sectorIds, type Chart, type Place } from './nav';
+import { defOf, gateAt, hops, nameOf, neighbours, pathTo, sectorIds, type Chart, type Place } from './nav';
 import { pick, random } from './rng';
 import { oblige } from './rulers';
-import { has, salesOf, speedOf } from './tech';
+import { dockTime, has, jumpTime, lore, salesOf, speedOf } from './tech';
 import type { CivilKind, FactionId, SectorId, Ship, Signal, Station, WareId, World } from './types';
 
 export const stationById = (w: World, id: number) => w.stations.find((s) => s.id === id);
@@ -42,7 +42,7 @@ export function advance(w: World, ship: Ship): boolean {
     if (node.kind === 'jump') {
       ship.path.shift();
       ship.jump = { from: ship.sector, to: node.to };
-      ship.timer = TUNING.jumpSeconds;
+      ship.timer = jumpTime(w, ship.owner);
       return false;
     }
     const dx = node.x - ship.x;
@@ -157,7 +157,7 @@ function unload(w: World, ship: Ship, signals: Signal[]): void {
   to.incoming[job.ware] = Math.max(0, to.incoming[job.ware] - job.qty);
   let qty = Math.min(cargo.qty, room(to, job.ware));
   const own = to.owner === ship.owner;
-  const price = bidPrice(to, job.ware, qty) * (ship.owner === 'player' && !own ? salesOf(w, ship) : 1);
+  const price = bidPrice(to, job.ware, qty) * (ship.owner === 'player' && !own ? salesOf(w, ship, job.ware, to.owner) : 1);
   const buys = to.owner === 'player' && !own;
   if (!own) qty = Math.min(qty, Math.floor((purse(w, to.owner) * 2) / price));
   if (qty > 0) {
@@ -179,6 +179,7 @@ function unload(w: World, ship: Ship, signals: Signal[]): void {
       settle(w, to.owner, -price * qty);
       settle(w, ship.owner, price * qty);
     }
+    if (!own) commission(w, to, price * qty);
     if (ship.owner === 'rival' && !own) outbid(w, to, job.ware, qty, signals);
     if (ship.owner === 'player') {
       const income = to.owner === 'player' ? 0 : price * qty;
@@ -198,7 +199,7 @@ function unload(w: World, ship: Ship, signals: Signal[]): void {
       fulfil(w, to, job.ware, qty, signals);
       signals.push({ type: 'income', x: to.x, y: to.y, amount: income - owed, ship: ship.id });
       const boss = bossOf(w, ship);
-      if (boss) learn(boss, job.ware, qty);
+      if (boss) learn(w, boss, job.ware, qty);
       train(w, ship, signals);
     }
   }
@@ -209,10 +210,21 @@ function unload(w: World, ship: Ship, signals: Signal[]): void {
   ship.timer = 0;
 }
 
-function train(w: World, ship: Ship, signals: Signal[]): void {
+/** A trading floor of the player's takes its cut of what changes hands around it. */
+function commission(w: World, at: Station, value: number): void {
+  if (at.owner === 'player') return;
+  const floor = w.stations.find((s) => s.sector === at.sector && s.owner === 'player' && s.modules.some((m) => m.id === 'exchange' && m.running));
+  if (!floor) return;
+  const cut = value * TUNING.floorCut * (1 + lore(w, 'floor'));
+  w.credits += cut;
+  w.stats.revenue += cut;
+  w.till.taxes += cut;
+}
+
+export function train(w: World, ship: Ship, signals: Signal[], n = 1): void {
   const pilot = ship.pilot;
   if (!pilot) return;
-  pilot.xp += (has(w, 'ledgers') ? 2 : 1) * (ship.post !== undefined && knows(bossOf(w, ship), 'mentor') ? 2 : 1);
+  pilot.xp += n * (1 + lore(w, 'school')) * (ship.post !== undefined && knows(bossOf(w, ship), 'mentor') ? 2 : 1);
   const next = TUNING.pilotLevels[pilot.level];
   if (next !== undefined && pilot.xp >= next) {
     pilot.level++;
@@ -236,7 +248,7 @@ export function wreck(w: World, ship: Ship, signals: Signal[]): void {
   }
   const port = w.stations.find((s) => s.sector === 'lantern' && s.owner === 'free')!;
   const where = nameOf(w, ship.sector);
-  const fee = Math.min(w.credits, CIVIL[ship.kind as CivilKind].price * TUNING.salvageFee + owed);
+  const fee = has(w, 'insurance') ? 0 : Math.min(w.credits, CIVIL[ship.kind as CivilKind].price * TUNING.salvageFee + owed);
   w.credits -= fee;
   ship.sector = port.sector;
   ({ x: ship.x, y: ship.y } = berth(port, ship));
@@ -245,7 +257,7 @@ export function wreck(w: World, ship: Ship, signals: Signal[]): void {
   // Afloat again at once: a hull at zero counts as gone and would never leave the dock.
   ship.hp = hullOf(ship);
   ship.timer = TUNING.repairSeconds;
-  report(w, signals, 'danger', `${ship.name} was shot up in ${where}. Towing and the lost cargo cost ${Math.round(fee)} cr.`, port.sector);
+  report(w, signals, 'danger', `${ship.name} was shot up in ${where}. ${fee ? `Towing and the lost cargo cost ${Math.round(fee)} cr.` : 'The insurance pays.'}`, port.sector);
 }
 
 export function discover(w: World, ship: Ship, signals: Signal[]): void {
@@ -253,11 +265,18 @@ export function discover(w: World, ship: Ship, signals: Signal[]): void {
   if (sector.discovered) return;
   sector.discovered = true;
   const def = w.galaxy.sectors[sector.id]!;
-  const insight = Math.round((def.region === 'dark' || def.region === 'heart' ? 6 : 2) * (w.origin === 'keeper' ? 2 : 1) * (w.quirks.includes('ruins') ? 1.5 : 1));
+  const insight = Math.round((def.region === 'dark' || def.region === 'heart' ? 6 : 2) * (w.origin === 'keeper' ? 2 : 1) * (w.quirks.includes('ruins') ? 1.5 : 1) * (1 + lore(w, 'chart')));
   w.insight += insight;
   signals.push({ type: 'discover', sector: sector.id });
   const owner = sector.owner === null ? 'Nobody holds it.' : sector.owner === 'free' ? 'Held by free traders.' : `Held by the ${FACTIONS[sector.owner].short}.`;
   report(w, signals, 'explore', `${ship.name} charted ${def.name}. ${owner} ${insight} insight gained.`, sector.id);
+  if (!has(w, 'farsight')) return;
+  const beside = neighbours(w.galaxy, sector.id, w.lit).find((id) => !w.sectors[id]!.discovered);
+  if (!beside) return;
+  w.sectors[beside]!.discovered = true;
+  w.insight += insight;
+  signals.push({ type: 'discover', sector: beside });
+  report(w, signals, 'explore', `From there you can see as far as ${nameOf(w, beside)}.`, beside);
 }
 
 /** Counts a delivery towards the contract it answers, if there is one. */
@@ -345,7 +364,7 @@ export function stepTrader(w: World, ship: Ship, signals: Signal[]): void {
           dropJob(w, ship);
           break;
         }
-        ship.timer = TUNING.dockSeconds;
+        ship.timer = dockTime(w, ship.owner);
         ship.phase = ship.phase === 'toSource' ? 'loading' : 'unloading';
       }
       break;

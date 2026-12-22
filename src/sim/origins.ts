@@ -2,6 +2,7 @@ import { POWERS } from './data';
 import { warsOf } from './economy';
 import { neighbours, sectorIds } from './nav';
 import type { OriginId, PowerId, QuirkId, World } from './types';
+import { HOME, gateway } from './stars';
 import { freeSlot, makeShip, makeStation } from './world';
 
 /** Who you were before this. Each opens the game somewhere else, and changes one rule for good. */
@@ -29,6 +30,7 @@ export const QUIRKS: Record<QuirkId, { name: string; about: string }> = {
 /** Sets up a new game for the origin the player chose. */
 export function begin(w: World, origin: OriginId): void {
   w.origin = origin;
+  w.tech = [gateway(HOME[origin])];
   const port = w.stations.find((s) => s.name === 'Lantern Exchange')!;
   if (origin === 'privateer') {
     makeShip(w, 'frigate', 'player', port, 'Last Word');

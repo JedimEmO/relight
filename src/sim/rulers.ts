@@ -4,6 +4,7 @@ import { report } from './events';
 import { defOf, hops, nameOf, sectorIds } from './nav';
 import { between, pick, random } from './rng';
 import type { PowerId, Ruler, SectorId, Signal, TemperId, TreatyId, Treaty, Want, WareId, World } from './types';
+import { has, lore } from './stars';
 import { heldBy } from './war';
 
 /** Somebody sits on every throne, and wants something. Help them get it and they owe you. */
@@ -48,7 +49,7 @@ function want(w: World, p: PowerId, last?: Want['kind']): Want {
 export function newRuler(w: World, p: PowerId, last?: Ruler): Ruler {
   return {
     name: pick(w, NAMES[p].filter((n) => n !== last?.name)), temper: pick(w, Object.keys(TEMPERS) as TemperId[]),
-    want: want(w, p), until: w.tick + Math.round(between(w, 6000, 11000)),
+    want: want(w, p), until: w.tick + Math.round(between(w, 6000, 11000) * (has(w, 'kingmaker') ? 0.5 : 1)),
   };
 }
 
@@ -121,7 +122,7 @@ export function draft(w: World, p: PowerId, kind: TreatyId): Treaty {
   }
   return t;
 }
-export const supplyPay = (t: Treaty) => Math.round((t.need * WARES[t.ware!].base * 0.45 + 600) / 50) * 50;
+export const supplyPay = (w: World, t: Treaty) => Math.round(((t.need * WARES[t.ware!].base * 0.45 + 600) * (1 + lore(w, 'supply')) * (w.origin === 'heir' ? 1.5 : 1)) / 50) * 50;
 
 function honour(w: World, signals: Signal[]): void {
   w.treaties = w.treaties.filter((t) => {
@@ -143,7 +144,7 @@ function honour(w: World, signals: Signal[]): void {
     if (t.kind === 'supply' && (t.got >= t.need || w.tick >= t.due)) {
       const kept = t.got >= t.need;
       if (kept) {
-        const pay = Math.round(supplyPay(t) * (w.origin === 'heir' ? 1.5 : 1));
+        const pay = supplyPay(w, t);
         w.credits += pay;
         w.stats.revenue += pay;
         w.insight += 1;
@@ -164,7 +165,9 @@ function honour(w: World, signals: Signal[]): void {
 
 /* ---------- favours ---------- */
 
-export const FAVOURS = { credits: 15000, insight: 25 };
+const FAVOURS = { credits: 15000, insight: 25 };
+export const favourOf = (w: World, what: keyof typeof FAVOURS) => Math.round(FAVOURS[what] * (1 + lore(w, 'favour')));
+export const mostFavours = (w: World) => 3 + lore(w, 'favours');
 /** Where a power's fleet would go if the player asked. */
 export function plea(w: World, p: PowerId): SectorId | null {
   const chart = openChart(w);
@@ -193,7 +196,7 @@ export function stepRulers(w: World, signals: Signal[]): void {
       if (!power.feud) {
         shiftStanding(w, p, ours ? 16 : 8);
         if (power.standing > 0) {
-          power.favours = Math.min(3, power.favours + 1);
+          power.favours = Math.min(mostFavours(w), power.favours + 1);
           w.insight += ruler.temper === 'curious' ? 18 : 6;
           report(w, signals, 'peace', `${ruler.name} has what they wanted. The ${name} owe you a favour.`);
         }

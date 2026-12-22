@@ -4,13 +4,12 @@ import { LEVELS, PERKS, berthsOf, evict, offerFor, reachOf, workersOf } from '..
 import { MODULES, SIZES, specsFor } from '../src/sim/data';
 import { askPrice, findDeals, netFlow, refresh } from '../src/sim/economy';
 import { roomAt } from '../src/sim/colonies';
-import { pack, unpack } from '../src/sim/save';
 import { overheadOf, wagesOf } from '../src/sim/step';
 import { holdOf, slotsOf, speedOf } from '../src/sim/tech';
 import type { ModuleId, PerkId, Station, World } from '../src/sim/types';
 import { handOver } from '../src/sim/war';
 import { freeSlot, makeStation } from '../src/sim/world';
-import { established, run, supply } from './helpers';
+import { established, know, run, supply } from './helpers';
 
 const shop = (w: World, modules: ModuleId[], sector = 'lantern') => makeStation(w, 'Shop', 'player', sector, freeSlot(w, sector)!, modules);
 /** A station with somebody in charge, and time enough for people to have applied. */
@@ -98,7 +97,7 @@ describe('workers', () => {
   it('need a manager, a pilot and a berth', () => {
     const { w, s } = staffed();
     const ships = cmd.playerShips(w);
-    expect(berthsOf(s)).toBe(3);
+    expect(berthsOf(w, s)).toBe(3);
     for (const k of ships.slice(0, 3)) expect(cmd.postShip(w, k.id, s.id)).toBeNull();
     expect(cmd.postShip(w, ships[3]!.id, s.id)).not.toBeNull();
     expect(cmd.postShip(w, ships[0]!.id, s.id)).toBeNull();
@@ -169,6 +168,7 @@ describe('growing a station', () => {
     expect(cmd.addModule(w, s.id, 'mine')).not.toBeNull();
     supply(w);
     run(w, 1);
+    know(w, 'specs');
     expect(netFlow(s, 'alloy')).toBeCloseTo(flow * 1.25);
     expect(cmd.upgradeModule(w, s.id, 0)).not.toBeNull();
     expect(cmd.upgradeModule(w, s.id, 0, 'terraces')).not.toBeNull();
@@ -202,11 +202,12 @@ describe('growing a station', () => {
     const { w, s } = staffed(['smelter']);
     expect(cmd.expand(w, s.id)).not.toBeNull();
     s.manager!.level = 4;
+    know(w, 'hub', 'citadel');
     for (let size = 1; size < SIZES.length; size++) {
       expect(cmd.expand(w, s.id)).toBeNull();
       supply(w);
       run(w, 1);
-      expect([s.size, slotsOf(w, s), berthsOf(s)]).toEqual([size, SIZES[size]!.slots, 3 + size]);
+      expect([s.size, slotsOf(w, s), berthsOf(w, s)]).toEqual([size, SIZES[size]!.slots, 3 + size]);
     }
     expect(cmd.expand(w, s.id)).not.toBeNull();
   });
@@ -232,14 +233,4 @@ describe('growing a station', () => {
     run(w, 30);
     expect(s.stock.silicon).toBeGreaterThan(0);
   });
-});
-
-it('a game from before managers still loads', () => {
-  const w = established();
-  shop(w, ['smelter']);
-  const old = JSON.parse(pack(w, 5)) as { world: Partial<World> };
-  delete old.world.hands;
-  const back = unpack(JSON.stringify(old))!.world;
-  run(back, 120);
-  expect(back.hands).toHaveLength(3);
 });

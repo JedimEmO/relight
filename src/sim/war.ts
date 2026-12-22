@@ -1,25 +1,24 @@
 import { mark } from './books';
-import { FACTIONS, POWERS, SHIP_STATS, TEMPER, TUNING, had, hullOf, isWarship } from './data';
-import { boon, flee } from './colonies';
+import { CLASS, FACTIONS, POWERS, SHIP_STATS, TEMPER, TENDS, TUNING, hullOf, isWarship, versus } from './data';
+import { boon, flee, rankAt } from './colonies';
 import { evict, knows } from './crew';
 import { gateTerms } from './commands';
 import { hostile, isPower, isSite, openChart, overrun, refresh, relationOf, shiftStanding, warsOf } from './economy';
 import { report } from './events';
-import { punch, stepWings, wingOf } from './fleets';
-import { besiege, prowl, raid } from './pirates';
+import { STANCES, aim, bastion, closeBattles, drilled, fallen, resist, stepWings, strength, train, wingOf, witness } from './fleets';
+import { besiege, evasion, prowl, raid } from './pirates';
 import { defOf, hops, nameOf, neighbours, sectorIds } from './nav';
 import { between, pick, random } from './rng';
 import { hunted, treaty } from './rulers';
 import { advance, draw, flyTo, wreck } from './ships';
-import { gunnery, has } from './tech';
-import type { FactionId, Fleet, PowerId, SectorId, Ship, ShipKind, Signal, Station, World } from './types';
+import { has, lore, spared } from './stars';
+import type { FactionId, Fleet, PowerId, SectorId, Ship, Signal, Station, World } from './types';
 import { makeShip, yardOf } from './world';
 import { voidOrders } from './yards';
 
 type Side = PowerId | 'swarm' | 'player';
 
-const WEIGHT: Partial<Record<ShipKind, number>> = { frigate: 1, destroyer: 3, drone: 0.5, brood: 3.5, corsair: 0.9 };
-export const strength = (ships: Ship[]) => ships.reduce((n, s) => n + (WEIGHT[s.kind] ?? 0), 0);
+export { strength };
 
 export const warshipsOf = (w: World, f: FactionId) => w.ships.filter((s) => s.owner === f && isWarship(s.kind));
 export const heldBy = (w: World, f: FactionId): SectorId[] => sectorIds(w.galaxy).filter((id) => w.sectors[id]!.owner === f);
@@ -153,7 +152,7 @@ function think(w: World, f: PowerId | 'swarm', fleet: Fleet, m: Muster, signals:
 
 /** Whoever holds the system pays for a corsair, and so does whoever wanted its cargo back. */
 function bounty(w: World, ship: Ship, signals: Signal[]): void {
-  const pay = 600 + (ship.cargo ? ship.cargo.qty * 12 : 0);
+  const pay = Math.round((600 + (ship.cargo ? ship.cargo.qty * 12 : 0)) * (1 + lore(w, 'bounty')));
   w.credits += pay;
   w.stats.revenue += pay;
   w.insight += 1;
@@ -165,16 +164,20 @@ function bounty(w: World, ship: Ship, signals: Signal[]): void {
 
 function hurt(w: World, ship: Ship, damage: number, by: FactionId, signals: Signal[]): void {
   if (ship.hp <= 0) return;
-  if (ship.owner === 'player' && isWarship(ship.kind) && has(w, 'plating')) damage *= 0.75;
-  if (ship.owner === 'player' && !isWarship(ship.kind) && has(w, 'quiet') && random(w) < 0.5) return;
-  if (ship.owner === 'player' && isWarship(ship.kind) && wingOf(w, ship).commander.knack === 'careful') damage *= 0.8;
-  ship.hp -= damage;
+  if (ship.owner === 'player' && !isWarship(ship.kind) && random(w) < evasion(w)) return;
+  ship.hp -= damage * resist(w, ship);
   if (ship.hp > 0) return;
   if (by === 'player') {
     w.stats.kills++;
-    if (isPower(ship.owner)) w.powers[ship.owner].strain += isWarship(ship.kind) ? 2.5 : 1;
+    if (isPower(ship.owner)) w.powers[ship.owner].strain += (isWarship(ship.kind) ? 2.5 : 1) * (1 + lore(w, 'strain'));
     if (ship.owner === 'pirate') bounty(w, ship, signals);
+    if (has(w, 'salvage') && isWarship(ship.kind)) {
+      const scrap = Math.round(450 * (CLASS[ship.kind]?.weight ?? 0));
+      w.credits += scrap;
+      w.stats.revenue += scrap;
+    }
   }
+  if (isWarship(ship.kind)) fallen(w, ship);
   if (isPower(ship.owner) && isPower(by) && isWarship(ship.kind)) relationOf(w, ship.owner, by).heat -= 0.6;
   // Clearing the Swarm earns thanks from whoever lives nearby.
   if (by === 'player' && ship.owner === 'swarm') w.insight += ship.kind === 'brood' ? 3 : 0.4;
@@ -193,7 +196,8 @@ function fight(w: World, ship: Ship, m: Muster, prey: Map<SectorId, Ship[]>, sig
   let best = Infinity;
   for (const s of m.get(ship.sector) ?? []) {
     if (s.hp <= 0 || !hostile(w, ship.owner, s.owner)) continue;
-    const d = Math.hypot(s.x - ship.x, s.y - ship.y);
+    // Everybody would rather shoot at what their guns are made for, and finish what somebody else began.
+    const d = (Math.hypot(s.x - ship.x, s.y - ship.y) + 8) / versus(ship.kind, s.kind) * (0.7 + (0.3 * s.hp) / hullOf(s));
     if (d < best) [best, foe] = [d, s];
   }
   if (!foe) {
@@ -215,25 +219,23 @@ function fight(w: World, ship: Ship, m: Muster, prey: Map<SectorId, Ship[]>, sig
     // Circle at range, half the fleet each way, so a brawl reads as a brawl.
     const side = ship.id % 2 ? 1 : -1;
     const close = (d - range * 0.6) * 0.15;
-    const swing = ship.kind === 'destroyer' || ship.kind === 'brood' ? 0.25 : 0.55;
+    const swing = CLASS[ship.kind]?.big ? 0.25 : ship.kind === 'cutter' ? 0.75 : 0.55;
     ship.x += (-dy / d) * side * speed * swing + (dx / d) * close;
     ship.y += (dx / d) * side * speed * swing + (dy / d) * close;
     ship.target = foe.id;
     w.sectors[ship.sector]!.lastFight = w.tick;
     const wing = ship.owner === 'player' ? wingOf(w, ship) : null;
-    const aim = wing ? gunnery(w) * punch(wing.commander) : 1;
+    if (wing || foe.owner === 'player') witness(w, ship.sector, m.get(ship.sector)!);
     const kills = w.stats.kills;
-    hurt(w, foe, dps * aim * (0.5 + 0.5 * supplyOf(w, ship.owner)) * between(w, 0.6, 1.4), ship.owner, signals);
-    if (wing && w.stats.kills > kills) wing.commander.xp += foe.kind === 'brood' || foe.kind === 'destroyer' ? 3 : 1;
+    hurt(w, foe, dps * aim(w, ship, foe.kind, foe.owner) * (0.5 + 0.5 * supplyOf(w, ship.owner)) * between(w, 0.6, 1.4), ship.owner, signals);
+    if (wing && w.stats.kills > kills) train(w, wing.commander, Math.max(1, CLASS[foe.kind]?.weight ?? 1));
   }
   ship.path = [];
   return true;
 }
 
-/** The best bastion a station has with arms in it, as firepower. */
-const bastion = (s: Station) => s.modules.reduce((n, m) => (m.id === 'bastion' && m.running ? Math.max(n, (had(m, 'emitters') ? 18 : 12) * (1 + 0.25 * (m.mark ?? 0)) * (m.spec === 'guns' ? 1.5 : 1)) : n), 0);
 /** What walls and old soldiers add to how long a system of the player's holds out. */
-const holdfast = (w: World, id: SectorId) => w.stations.reduce((n, s) => (s.sector !== id || s.owner !== 'player' ? n : Math.max(n, (s.modules.some((m) => m.spec === 'walls') ? 0.5 : 0) + (knows(s, 'warden') ? 0.35 : 0))), 0);
+const holdfast = (w: World, id: SectorId) => w.stations.reduce((n, s) => (s.sector !== id || s.owner !== 'player' ? n : Math.max(n, (s.modules.some((m) => m.spec === 'walls') ? 0.5 : 0) + (knows(s, 'warden') ? 0.35 : 0))), 0) + (w.sectors[id]!.owner === 'player' ? lore(w, 'walls') : 0);
 
 function guns(w: World, m: Muster, signals: Signal[]): void {
   for (const [id, ships] of m) {
@@ -244,9 +246,11 @@ function guns(w: World, m: Muster, signals: Signal[]): void {
       for (const s of w.stations) {
         if (s.sector !== id || isSite(s) || s.project?.kind === 'station' || !hostile(w, f, s.owner) || overrun(w, s)) continue;
         // Free ports shoot at the Swarm and at nobody else.
-        fire += (bastion(s) || (s.owner === 'swarm' ? 4 : 2.2)) * (knows(s, 'warden') ? 1.5 : 1) * (s.owner === 'player' ? 1 + boon(w, id, 'stronghold') : 1);
+        fire += (bastion(w, s) || (s.owner === 'swarm' ? 4 : 2.2)) * (knows(s, 'warden') ? 1.5 : 1) * (s.owner === 'player' ? 1 + boon(w, id, 'stronghold') : 1);
         by = s.owner;
       }
+      // Towns with a watch do not wait for somebody to send ships.
+      if (has(w, 'militia') && w.sectors[id]!.owner === 'player' && hostile(w, f, 'player') && rankAt(w, id) >= 2) [fire, by] = [fire + 4 * rankAt(w, id), 'player'];
       if (fire && raiders.length) hurt(w, raiders[Math.floor(random(w) * raiders.length)]!, fire, by, signals);
     }
   }
@@ -264,7 +268,7 @@ function claimant(w: World, id: SectorId, m: Muster): Side | null {
     if ((f as FactionId) === 'pirate') return false;
     if (owner && !hostile(w, f, owner)) return false;
     if (f === 'swarm') return true;
-    if (f === 'player') return w.navy.wings.some((x) => x.order === 'guard' && x.at === id);
+    if (f === 'player') return w.navy.wings.some((x) => (x.order === 'guard' || x.order === 'campaign' || x.order === 'defend') && x.post === id);
     return w.powers[f].fleet.objective === id;
   });
   if (!able.length || sides.some((f) => hostile(w, f, able[0]!))) return null;
@@ -304,7 +308,7 @@ export function handOver(w: World, id: SectorId, by: Side, signals: Signal[]): v
     w.powers[f].fleet.restUntil = w.tick + 420;
     w.powers[f].fleet.mode = 'muster';
   }
-  if (isPower(from) && by === 'player') w.powers[from].strain += 14;
+  if (isPower(from) && by === 'player') w.powers[from].strain += 14 * (1 + lore(w, 'strain'));
   if (isPower(from) && isPower(by)) relationOf(w, from, by).heat -= 14;
   if (from === 'swarm' && by === 'player') for (const p of POWERS) w.powers[p].standing = Math.min(100, w.powers[p].standing + 5);
   signals.push({ type: 'capture', sector: id, by: to, from });
@@ -322,9 +326,10 @@ function borders(w: World, m: Muster, signals: Signal[]): void {
     const sector = w.sectors[id]!;
     const by = claimant(w, id, m);
     if (by && (sector.claimant === null || sector.claimant === by)) {
-      const held = w.stations.some((s) => s.sector === id && bastion(s) > 0 && s.owner === sector.owner);
+      const held = w.stations.some((s) => s.sector === id && bastion(w, s) > 0 && s.owner === sector.owner);
       sector.claimant = by;
-      sector.claim += ((held ? 0.3 : 1) / TUNING.captureSeconds) / Math.max(0.5, 1 + boon(w, id, 'stronghold') + holdfast(w, id));
+      const pace = by === 'player' ? 1 + lore(w, 'siege') + (w.navy.wings.some((x) => x.post === id && drilled(x, 'storm')) ? 0.4 : 0) : 1;
+      sector.claim += (((held ? 0.3 : 1) * pace) / TUNING.captureSeconds) / Math.max(0.5, 1 + boon(w, id, 'stronghold') + holdfast(w, id));
       if (sector.claim >= 1) handOver(w, id, by, signals);
     } else if (sector.claim > 0) {
       sector.claim = Math.max(0, sector.claim - 2 / TUNING.captureSeconds);
@@ -344,7 +349,7 @@ function worn(w: World, yard: Station, ships: number): number {
 
 /** Ships use arms every minute they exist, and far more while they are firing them. */
 function resupply(w: World): void {
-  const armsFor = (ships: Ship[]) => ships.reduce((n, s) => n + (WEIGHT[s.kind] ?? 0) * (s.target !== null ? TUNING.battleArms : 1), 0) * (TUNING.armsUpkeep / 6);
+  const armsFor = (ships: Ship[]) => ships.reduce((n, s) => n + (CLASS[s.kind]?.weight ?? 0) * (s.target !== null ? TUNING.battleArms : 1), 0) * (TUNING.armsUpkeep / 6);
   for (const p of POWERS) {
     const need = armsFor(warshipsOf(w, p));
     const { fleet } = w.powers[p];
@@ -355,7 +360,7 @@ function resupply(w: World): void {
   }
   const navy = warshipsOf(w, 'player');
   if (!navy.length) return;
-  const need = w.navy.wings.reduce((n, x) => n + armsFor(navy.filter((s) => wingOf(w, s) === x)) * (x.commander.knack === 'thrifty' ? 0.5 : 1), 0) * (has(w, 'logistics') ? 0.5 : 1);
+  const need = w.navy.wings.reduce((n, x) => n + armsFor(navy.filter((s) => wingOf(w, s) === x)) * (x.commander.knack === 'thrifty' ? 0.5 : 1) * (drilled(x, 'quarter') ? 0.7 : 1), 0) * spared(w, 'arms');
   let got = 0;
   for (const s of w.stations) if (s.owner === 'player' && got < need && !overrun(w, s)) got += draw(w, s, 'arms', need - got);
   w.navy.supply += (got / need - w.navy.supply) * 0.12;
@@ -377,7 +382,7 @@ function mend(w: World, ship: Ship): void {
   const dock = w.stations.find((s) => s.sector === ship.sector && s.owner === ship.owner && s.stock.hulls > 0);
   // With plate on the shelf it is quick. Without, the crew welds what it finds.
   const plate = ship.owner === 'swarm' ? 1 : dock ? draw(w, dock, 'hulls', (TUNING.mendHulls * 1.5) / 100) : 0;
-  ship.hp += plate > 0 ? 1.5 : 0.3;
+  ship.hp += (plate > 0 ? 1.5 : 0.3) * (ship.owner === 'player' ? 1 + lore(w, 'mend') : 1);
   if (ship.hp >= hp) {
     ship.hp = hp;
     ship.phase = 'fleet';
@@ -386,7 +391,7 @@ function mend(w: World, ship: Ship): void {
 
 /* ---------- the Swarm ---------- */
 
-export const hiveCap = (w: World) => (w.hive.awake ? Math.min(26, 10 + Math.floor((w.tick - w.hive.wakeAt) / 700)) : 6);
+export const hiveCap = (w: World) => (w.hive.awake ? Math.floor(Math.min(26, 10 + Math.floor((w.tick - w.hive.wakeAt) / 700)) * (has(w, 'hush') ? 0.75 : 1)) : 6);
 
 export function wakeSwarm(w: World, signals: Signal[]): void {
   if (w.hive.awake) return;
@@ -400,7 +405,7 @@ export function wakeSwarm(w: World, signals: Signal[]): void {
 /** The Swarm spreads thin. A dark system with no hulls over it may throw the lights back on by itself. */
 function relight(w: World, signals: Signal[]): void {
   const held = heldBy(w, 'swarm');
-  if (random(w) > 0.025 * (held.length - 2)) return;
+  if (random(w) > 0.025 * (held.length - 2) * (has(w, 'kindled') ? 3 : 1)) return;
   const thin = held.filter((id) => defOf(w, id).region !== 'dark' && !w.stations.some((s) => s.sector === id && s.owner === 'swarm') && !w.ships.some((s) => s.owner === 'swarm' && s.sector === id));
   if (!thin.length) return;
   const id = pick(w, thin);
@@ -431,7 +436,7 @@ function stepHive(w: World, signals: Signal[]): void {
     }
     wakeSwarm(w, signals);
   }
-  if (w.tick % (w.hive.awake ? 30 : 45) !== 0) return;
+  if (w.tick % ((w.hive.awake ? 30 : 45) + (has(w, 'hush') ? 10 : 0)) !== 0) return;
   const count = warshipsOf(w, 'swarm').length;
   if (count >= hiveCap(w)) return;
   w.hive.grown++;
@@ -442,13 +447,26 @@ function stepHive(w: World, signals: Signal[]): void {
   makeShip(w, w.hive.awake && w.hive.grown % 7 === 0 ? 'brood' : 'drone', 'swarm', nest);
 }
 
+/** Tenders weld whatever is worst off around them. */
+function tend(w: World, m: Muster): void {
+  const field = has(w, 'fieldrepair');
+  for (const ships of m.values()) for (const s of ships) {
+    if (s.hp <= 0) continue;
+    if (field && s.owner === 'player' && s.target === null) s.hp = Math.min(hullOf(s), s.hp + 0.25);
+    if (s.kind !== 'tender') continue;
+    let worst: Ship | null = null;
+    for (const x of ships) if (x.owner === s.owner && x.hp > 0 && x.hp < hullOf(x) && (!worst || x.hp / hullOf(x) < worst.hp / hullOf(worst))) worst = x;
+    if (worst) worst.hp = Math.min(hullOf(worst), worst.hp + TENDS * (s.owner === 'player' && drilled(wingOf(w, s), 'surgeon') ? 2 : 1));
+  }
+}
+
 /* ---------- one second of it ---------- */
 
 export function stepWar(w: World, signals: Signal[]): void {
   stepHive(w, signals);
   if (w.tick % 10 === 0) resupply(w);
   const m = muster(w);
-  if (w.tick % 5 === 0) stepWings(w, m);
+  if (w.tick % 5 === 0) stepWings(w, m, signals);
   besiege(w, m, signals);
   for (const [i, p] of POWERS.entries()) if ((w.tick + i) % 5 === 0) think(w, p, w.powers[p].fleet, m, signals);
   if (w.hive.awake && (w.tick + 4) % 5 === 0) think(w, 'swarm', w.hive.fleet, m, signals);
@@ -471,7 +489,8 @@ export function stepWar(w: World, signals: Signal[]): void {
       mend(w, ship);
       continue;
     }
-    if (ship.hp < hullOf(ship) * 0.22 && !ship.jump && ship.owner !== 'swarm') {
+    const leaves = ship.owner === 'player' ? STANCES[wingOf(w, ship).stance].leaves : 0.22;
+    if (ship.hp < hullOf(ship) * leaves && !ship.jump && ship.owner !== 'swarm') {
       ship.phase = 'repair';
       flyTo(w, ship, dockFor(w, ship), openChart(w));
       continue;
@@ -482,7 +501,9 @@ export function stepWar(w: World, signals: Signal[]): void {
     advance(w, ship);
   }
   guns(w, m, signals);
+  tend(w, m);
   borders(w, m, signals);
+  if (w.battles.length) closeBattles(w, m, signals);
 }
 
 export const temperOf = (p: PowerId) => TEMPER[p];

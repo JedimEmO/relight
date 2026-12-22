@@ -1,6 +1,7 @@
 import { WARES } from './data';
 import { report } from './events';
 import { pick, random } from './rng';
+import { lore, sideOf } from './stars';
 import type { FieldId, Manager, PerkId, PolicyId, Ship, Signal, Station, WareId, World } from './types';
 
 /**
@@ -57,15 +58,16 @@ export const knows = (s: Station | undefined, perk: PerkId): boolean => s?.manag
 /** The station a ship works for. */
 export const bossOf = (w: World, ship: Ship): Station | undefined => (ship.post === undefined ? undefined : w.stations.find((s) => s.id === ship.post && s.owner === 'player'));
 export const workersOf = (w: World, s: Station): Ship[] => w.ships.filter((k) => k.post === s.id && k.owner === 'player');
-export const berthsOf = (s: Station): number => 3 + (s.size ?? 0) + (knows(s, 'roster') ? 2 : 0) + s.modules.filter((m) => m.spec === 'berths').length * 2;
+export const berthsOf = (w: World, s: Station): number => 3 + lore(w, 'berths') + (s.size ?? 0) + (knows(s, 'roster') ? 2 : 0) + s.modules.filter((m) => m.spec === 'berths').length * 2;
 /** How many jumps away a station sends its ships. */
 export const reachOf = (s: Station): number => (s.manager ? 2 + Math.floor(s.manager.level / 2) : 1) + (knows(s, 'dispatcher') ? 1 : 0);
 /** What the next level offers, if it has been earned and not chosen yet. */
 export const offerFor = (m: Manager): [PerkId, PerkId] | undefined => (m.level > m.perks.length ? m.offers[m.perks.length] : undefined);
 
 /** Work a station did, and what it was worth. */
-export function learn(s: Station, ware: WareId, qty: number): void {
-  if (s.manager) s.manager.xp += (WARES[ware].base * qty) / 1000;
+export const teach = (w: World, s: Station, n: number): void => { if (s.manager) s.manager.xp += n * (1 + lore(w, 'craft')); };
+export function learn(w: World, s: Station, ware: WareId, qty: number): void {
+  if (s.manager) teach(w, s, (WARES[ware].base * qty) / 1000);
 }
 
 const NAMES = ['Agnes Tull', 'Bertrand Oyelaran', 'Calla Renn', 'Dmitri Ashby', 'Esperanza Holm', 'Fintan Achebe', 'Gudrun Sato', 'Hollis Mbeki', 'Ingrid Vale', 'Joaquin Stern', 'Keziah Brandt', 'Leopold Nair', 'Magda Fenwick', 'Nils Okafor', 'Odette Crewe', 'Piotr Langley', 'Quentin Ades', 'Rosalind Yoon', 'Stellan Moreau', 'Theodora Pike', 'Ulla Gant', 'Viktor Amsel', 'Winifred Osei', 'Yannick Dorr', 'Zelda Marsh'];
@@ -79,7 +81,7 @@ function candidate(w: World): Manager {
   const take = (from: PerkId[]) => from.splice(Math.floor(random(w) * from.length), 1)[0]!;
   // Always one thing from their own trade, and one from somebody else's.
   const offers = LEVELS.map(() => [take(own), take(rest)] as [PerkId, PerkId]);
-  return { name: free.length ? pick(w, free) : `${pick(w, NAMES)} the younger`, field, xp: 0, level: 0, offers, perks: [] };
+  return { name: free.length ? pick(w, free) : `${pick(w, NAMES)} the younger`, field, ...(sideOf(w, 'heads') === 0 ? { xp: LEVELS[0]!, level: 1 } : { xp: 0, level: 0 }), offers, perks: [] };
 }
 
 const CANDIDATES = 3;
@@ -99,7 +101,7 @@ export function stepCrew(w: World, signals: Signal[]): void {
   }
   if (!any) return;
   // People with a record wait until somebody takes them. The rest move on.
-  if (w.tick % 1500 === 0) w.hands = w.hands.filter((m) => m.level > 0);
+  if (w.tick % 1500 === 0) w.hands = w.hands.filter((m) => m.perks.length > 0);
   while (w.hands.length < CANDIDATES) w.hands.push(candidate(w));
 }
 

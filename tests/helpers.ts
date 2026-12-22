@@ -1,4 +1,5 @@
 import * as cmd from '../src/sim/commands';
+import { refresh } from '../src/sim/economy';
 import { step } from '../src/sim/step';
 import type { Signal, World } from '../src/sim/types';
 import { createWorld, makeShip } from '../src/sim/world';
@@ -20,6 +21,12 @@ export function established(seed = 7): World {
   for (const s of cmd.playerShips(w)) cmd.hirePilot(w, s.id);
   cmd.buildStation(w, 'lantern', 'smelter');
   return w;
+}
+
+/** Teaches the company something without asking how it got there. Forks read `id:0`. */
+export function know(w: World, ...ids: string[]): void {
+  for (const id of ids) w.tech.push(...(id.includes(':') ? [id.split(':')[0]!, id] : [id]));
+  for (const s of w.stations) if (s.owner === 'player') refresh(w, s);
 }
 
 /** Hands a building site everything it asked for. */
