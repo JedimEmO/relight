@@ -89,6 +89,22 @@ Taking systems by force has a cost. After the third, the powers start writing to
 After the fifth, everyone who does not trust us joins a league, and leaves it only by signing a peace.
 Systems signed over in a peace do not count.
 
+## Finery
+
+Late in the game there is more money than there is to do with it.
+The Finery panel sells things that change nothing: company colours, paint, wakes, gate light,
+and aurora, lanterns, orchards and yachts around our worlds. We can try anything on before we pay.
+
+There is also a statue of our first ship. It takes gifts, or a share of every profit, and it never stops growing.
+
+What we buy with credits belongs to that game. Lamps buy the same things for every game, and skies and music besides.
+Reaching an ending for the first time earns lamps, and so does the first ending with each origin.
+Once a game has reached an ending we can give its fortune to the foundation for more.
+Each credit from the same game counts for less than the one before, so a new game is worth more than a long one.
+
+Finished games are kept in a hall, with a plinth for every ending and every origin.
+The foundation lives in the browser's storage under `relight.foundation`, and the finished games under `relight.past`.
+
 ## Ways to play
 
 A new game asks who we were before this, and there are five answers.

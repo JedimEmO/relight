@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { sectorIds } from '../sim/nav';
-import type { SectorId, World } from '../sim/types';
+import type { SectorDef, SectorId, World } from '../sim/types';
 import { SUN, clouds, stream } from './textures';
 
 interface Look {
@@ -152,7 +152,7 @@ export class Planets {
     for (const id of sectorIds(w.galaxy)) {
       const def = w.galaxy.sectors[id]!;
       const look = LOOKS[def.planet]!;
-      const radius = def.planet === 'hollow' ? look.radius : look.radius * (0.9 + 0.2 * def.shade);
+      const { x, y, z, radius } = globeOf(def);
       const shared = {
         sun: { value: SUN }, air: { value: new THREE.Color(look.air) }, airPower: { value: look.airPower }, shown: { value: 0 },
       };
@@ -166,7 +166,7 @@ export class Planets {
       });
       const body = new THREE.Mesh(globe, skin);
       body.scale.setScalar(radius);
-      body.position.set(def.at.x, -radius - 34, def.at.y - 40);
+      body.position.set(x, y, z);
       const haze = new THREE.ShaderMaterial({
         vertexShader: VERTEX, fragmentShader: AIR, uniforms: shared,
         side: THREE.BackSide, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
@@ -223,5 +223,11 @@ export class Planets {
   }
 }
 
+/** Where a system's own globe is, and how big, for things that hang on it. */
+export function globeOf(def: SectorDef): { x: number; y: number; z: number; radius: number } {
+  const look = LOOKS[def.planet]!;
+  const radius = def.planet === 'hollow' ? look.radius : look.radius * (0.9 + 0.2 * def.shade);
+  return { x: def.at.x, y: -radius - 34, z: def.at.y - 40, radius };
+}
 /** How big a world is drawn, for things that go round it. */
 export const radiusOf = (planet: string): number => (LOOKS[planet] ?? LOOKS.barren!).radius;

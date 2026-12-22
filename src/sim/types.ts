@@ -427,6 +427,16 @@ export interface World {
   tally: Record<SectorId, Tally>;
   till: Till;
   books: Books;
+  finery: Finery;
+}
+
+/** What the player has spent on show. Nothing in the simulation depends on it. */
+export interface Finery {
+  own: string[];
+  /** `share` is the part of each minute's profit that goes to it. `of` is empty until the first credit. */
+  statue: { of: string; paid: number; share: number };
+  /** Credits given to the foundation out of this game. */
+  given: number;
 }
 
 /** One-tick happenings the renderer and audio react to. Never saved. */
@@ -442,6 +452,7 @@ export type Signal =
   | { type: 'contract'; id: number }
   | { type: 'crown'; stage: number }
   | { type: 'work'; sector: SectorId }
+  | { type: 'statue'; stage: number }
   | { type: 'grown'; sector: SectorId; rank: number }
   | { type: 'victory'; id: VictoryId }
   | { type: 'event'; event: GameEvent };

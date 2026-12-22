@@ -5,6 +5,7 @@ import { FOCUS_IDS, WORKS } from '../sim/colonies';
 import { radiusOf } from './planets';
 import type { FocusId, WareId, Link, RawId, SectorId, Station, World } from '../sim/types';
 import { gate, haven, hoop, nest, scaffold, span, station } from './models';
+import { GATES } from './looks';
 import { clouds } from './textures';
 
 function shape(s: Station, dark: boolean) {
@@ -29,7 +30,7 @@ export class Stations {
       if (s.slot < 0 || !w.sectors[s.sector]!.discovered) continue;
       seen.add(s.id);
       const dark = w.sectors[s.sector]!.owner === 'swarm';
-      const key = `${s.owner}|${dark}|${s.size ?? 0}|${s.modules.map((m) => m.id + (m.mark ?? '')).join()}`;
+      const key = `${s.owner}|${s.owner === 'player' ? FACTIONS.player.color : ''}|${dark}|${s.size ?? 0}|${s.modules.map((m) => m.id + (m.mark ?? '')).join()}`;
       let at = this.live.get(s.id);
       if (!at || at.key !== key) {
         if (at) this.drop(s.id);
@@ -253,6 +254,14 @@ export class Gates {
     mesh.renderOrder = 2;
     this.group.add(mesh);
     return { link, material, mesh };
+  }
+
+  /** The old gates keep the light they were built with. */
+  dress(gates: string): void {
+    const g = GATES[gates] ?? GATES.violet!;
+    this.swirl.uniforms.hue!.value.set(g.swirl);
+    (this.lights.material as THREE.MeshBasicMaterial).color.set(g.lamp);
+    for (const l of this.lanes) if (!l.link.dormant) l.material.uniforms.hue!.value.set(g.lane);
   }
 
   /** `lit` gives seconds since a dead gate was seen to catch, or null while it is dark. */
@@ -482,6 +491,19 @@ export class Blasts {
     this.spawn(x, 1, z, 0, 0.35 * size, 30 * size, hot, true);
     for (let i = 0; i < 14 * size; i++) this.spawn(x, 1, z, 4 * size, 1.3, 8 * size, fire, true);
     for (let i = 0; i < 46 * size; i++) this.spawn(x, 1, z, 17 * size, 1.6, 0.9, i % 3 ? own : hot, false);
+  }
+
+  /** One rocket: a shell of sparks that all leave at the same speed, and a softer heart. */
+  firework(x: number, y: number, z: number, hue: string): void {
+    const own = new THREE.Color(hue).multiplyScalar(5);
+    const pale = new THREE.Color('#fff2d8').multiplyScalar(6);
+    this.spawn(x, y, z, 0, 0.4, 7, own, true);
+    for (let i = 0; i < 110; i++) {
+      const at = this.next;
+      this.spawn(x, y, z, 1, 1.9, 1.25, i % 5 ? own : pale, false);
+      const v = new THREE.Vector3().fromArray(this.velocity, at * 3).setLength(i % 5 ? 21 : 12);
+      v.toArray(this.velocity, at * 3);
+    }
   }
 
   update(dt: number, scale: number): void {

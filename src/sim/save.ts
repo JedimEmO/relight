@@ -1,4 +1,5 @@
 import { rebuildReservations } from './ships';
+import { blankFinery } from './finery';
 import type { World } from './types';
 import { SAVE_VERSION } from './world';
 
@@ -13,6 +14,8 @@ export function unpack(text: string): Save | null {
   try {
     const save = JSON.parse(text) as Save;
     if (save.world?.version !== SAVE_VERSION || !Number.isFinite(save.savedAt)) return null;
+    // Games from before there was anything to wear.
+    save.world.finery ??= blankFinery();
     rebuildReservations(save.world);
     return save;
   } catch {

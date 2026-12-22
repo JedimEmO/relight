@@ -7,8 +7,13 @@ import { FACTIONS } from '../sim/data';
 import { peopleIn } from '../sim/colonies';
 import { defOf, gateAt, sectorIds } from '../sim/nav';
 import type { SectorId, Signal, World } from '../sim/types';
+import type { Look } from '../foundation';
+import type { Finished } from '../ui/endings';
 import { Backdrop } from './backdrop';
+import { Dressing, statueAt } from './dressing';
 import { Fleet } from './fleet';
+import { Hall } from './hall';
+import { COLOURS } from './looks';
 import { Planets } from './planets';
 import { Territory } from './territory';
 import { SUN, surface } from './textures';
@@ -68,6 +73,9 @@ export class Stage {
   readonly fleet: Fleet;
   private scene = new THREE.Scene();
   private composer: EffectComposer;
+  private pass: RenderPass;
+  private hall: Hall | null = null;
+  private hullMaterial: THREE.Material;
   private bloom: UnrealBloomPass;
   private backdrop: Backdrop;
   private planets: Planets;
@@ -78,6 +86,8 @@ export class Stage {
   private gates: Gates;
   private belts: Belts;
   private blasts = new Blasts();
+  private dressing: Dressing;
+  private worn = '';
   private time = 0;
   /** People per system, for the lights on the planets. */
   private crowds = new Map<SectorId, number>();
@@ -105,6 +115,7 @@ export class Stage {
 
     const hull = surface('hull', { side: THREE.DoubleSide });
     hull.normalScale.set(1.2, 1.2);
+    this.hullMaterial = hull;
     const glow = new THREE.MeshBasicMaterial({ vertexColors: true });
     this.fleet = new Fleet(hull, glow);
     this.stations = new Stations(hull);
@@ -116,15 +127,17 @@ export class Stage {
     this.territory = new Territory(w);
     const rock = surface('rock', { metalness: 0 });
     this.belts = new Belts(w, rock);
+    this.dressing = new Dressing(hull, glow, this.blasts);
     this.scene.add(
       this.backdrop.group, this.planets.group, this.territory.mesh, this.belts.group,
-      this.gates.group, this.stations.group, this.crown.group, this.wonders.group, this.fleet.group, this.blasts.points,
+      this.gates.group, this.stations.group, this.crown.group, this.wonders.group, this.fleet.group, this.dressing.group, this.blasts.points,
     );
     for (const id of w.lit) this.litAt.set(id, -60);
 
     const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
     this.composer = new EffectComposer(this.renderer, target);
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.pass = new RenderPass(this.scene, this.camera);
+    this.composer.addPass(this.pass);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.62, 0.75, 0.82);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
@@ -164,6 +177,46 @@ export class Stage {
     this.camera.updateProjectionMatrix();
   }
 
+  /** Puts on what the wardrobe says. Cheap to call when nothing changed. */
+  dress(look: Look): void {
+    const key = `${Object.values(look).filter((v) => typeof v === 'string').join()}|${[...look.worlds].join()}`;
+    if (key === this.worn) return;
+    this.worn = key;
+    // Every chart and panel reads our colour from the same place as the map.
+    FACTIONS.player.color = COLOURS[look.colours] ?? COLOURS.lamp!;
+    this.fleet.dress(look.hull, look.wake);
+    this.territory.recolour();
+    this.gates.dress(look.gates);
+    this.backdrop.dress(look.sky);
+    this.dressing.dress(look.worlds);
+  }
+
+  /** Builds the hall from the finished games, or clears it away. */
+  visitHall(finished: Finished[] | null, statue = 0): void {
+    this.hall?.dispose();
+    this.hall = finished && new Hall(this.scene.environment!, this.hullMaterial, finished, statue);
+    this.pass.scene = this.hall?.scene ?? this.scene;
+  }
+
+  private following: { id: number; since: number } | null = null;
+  /** Stays with a ship for a while, or until somebody takes the wheel. */
+  follow(id: number): void {
+    this.following = { id, since: performance.now() };
+  }
+
+  showCapital(w: World): void {
+    const { x, y } = defOf(w, this.dressing.seat(w) ?? 'lantern').at;
+    this.following = null;
+    this.rig.look(x, y - 12, 300);
+  }
+
+  /** Lets some off now, and goes to look. */
+  fireworks(w: World): void {
+    const { x, y } = defOf(w, this.dressing.fireworks(w, this.time)).at;
+    this.steeredAt = -1e9;
+    this.show(x, y, 330, 8);
+  }
+
   /** Plays what just happened. `quiet` skips the noise of a fast-forward. */
   react(w: World, signals: Signal[], quiet: boolean): void {
     const seen = (id: SectorId) => w.sectors[id]!.discovered;
@@ -188,6 +241,13 @@ export class Stage {
         this.show(x, y - 30, 330, 7);
         setTimeout(() => this.territory.shockwave(x, y, this.time), 1800);
       }
+      if (s.type === 'statue') {
+        const { x, z } = statueAt(w);
+        this.show(x, z, 190, 6);
+        setTimeout(() => this.territory.shockwave(x, z, this.time), 1200);
+        if (this.dressing.festive) this.dressing.fireworks(w, this.time + 1.2, 'lantern');
+      }
+      if (this.dressing.festive && ((s.type === 'event' && s.event.kind === 'peace' && / peace/.test(s.event.text)) || s.type === 'victory')) this.dressing.fireworks(w, this.time + 1);
       if (s.type === 'victory') {
         const { x, y } = defOf(w, s.id === 'crown' ? 'hollow' : 'lantern').at;
         this.rig.speed = 0.7;
@@ -222,6 +282,12 @@ export class Stage {
     this.fleet.sync(w);
   }
 
+  drawHall(dt: number, stop: number, aside: number): void {
+    this.time += dt;
+    this.hall?.update(this.camera, this.time, dt, stop, aside, this.width, this.height);
+    this.composer.render(dt);
+  }
+
   /** Steps back until every system is in view. */
   whole(): void {
     const [x, z, distance] = WHOLE;
@@ -242,6 +308,12 @@ export class Stage {
   draw(w: World, dt: number, t: number): void {
     this.time += dt;
     const { time, rig } = this;
+    if (this.following) {
+      const { id, since } = this.following;
+      const v = this.fleet.views.get(id);
+      if (v && !v.jumping && this.steeredAt < since && performance.now() - since < 14000) rig.look(v.x, v.z, 105);
+      else this.following = null;
+    }
     rig.update(dt, time);
     const far = THREE.MathUtils.smoothstep(rig.distance, 260, 900);
     this.backdrop.update(time, rig.x, rig.z, rig.distance, this.width / this.height, this.renderer.getPixelRatio());
@@ -257,7 +329,9 @@ export class Stage {
     this.wonders.update(w, time);
     this.stations.update(w, time, rig.distance);
     this.fleet.update(time, dt, t, rig.distance);
-    this.blasts.update(dt, this.height * this.renderer.getPixelRatio() * 1.6);
+    const sharp = this.height * this.renderer.getPixelRatio() * 1.6;
+    this.dressing.update(w, time, rig.distance, sharp);
+    this.blasts.update(dt, sharp);
     this.composer.render(dt);
   }
 

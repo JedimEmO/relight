@@ -123,6 +123,11 @@ export class Territory {
     this.mesh.renderOrder = 1;
   }
 
+  /** Reads the flags again, after ours changed. */
+  recolour(): void {
+    OWNERS.forEach((o, i) => (this.material.uniforms.hue!.value as THREE.Color[])[i]!.set(FACTIONS[o].color));
+  }
+
   shockwave(x: number, z: number, time: number): void {
     this.material.uniforms.shock!.value.set(x, z, time, 0);
   }

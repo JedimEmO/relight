@@ -1,3 +1,4 @@
+import { Finery } from './finery';
 import type { PanelId } from '../game';
 import * as cmd from '../sim/commands';
 import { RANKS, cities, rankAt } from '../sim/colonies';
@@ -23,13 +24,13 @@ import { Navy } from './war';
 import { OrderShips } from './yards';
 
 export const TITLES: Record<PanelId, string> = {
-  company: 'Company', economy: 'Economy', research: 'Research', powers: 'Powers', navy: 'Fleet', endings: 'Endings',
+  company: 'Company', economy: 'Economy', research: 'Research', powers: 'Powers', navy: 'Fleet', endings: 'Endings', finery: 'Finery',
 };
 
 export function Panel(ctx: Ctx & { beckon?: string }) {
   const { game } = ctx;
   if (!game.panel) return null;
-  const Body = { company: Company, economy: Economy, research: Research, powers: Powers, navy: Navy, endings: Endings }[game.panel];
+  const Body = { company: Company, economy: Economy, research: Research, powers: Powers, navy: Navy, endings: Endings, finery: Finery }[game.panel];
   return (
     <section class={`side-panel panel ${game.panel}`} key={game.panel} aria-label={TITLES[game.panel]}>
       <header><h1>{TITLES[game.panel]}</h1><button class="close" aria-label="Close" onClick={() => game.open(null)}><svg viewBox="0 0 12 12"><path d="M2 2L10 10M10 2L2 10" /></svg></button></header>
